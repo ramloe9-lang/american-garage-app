@@ -8,3 +8,4 @@ requests>=2.31
 # gspread 5.x es la última rama que acepta credenciales oauth2client.
 gspread==5.12.4
 oauth2client==4.1.3
+psycopg[binary]>=3.1
