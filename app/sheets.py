@@ -402,7 +402,6 @@ def descontar_stock_orden(items_ordenados: list[dict[str, Any]]) -> dict[str, An
                     if pid:
                         recetas_por_producto[pid] = parsear_receta_insumos(ing_txt)
 
-            # Calcular consumo total de cada INS-xxx y BEB-xxx
             consumo_insumos: dict[str, float] = {}
             consumo_bebidas: dict[str, float] = {}
 
@@ -424,7 +423,6 @@ def descontar_stock_orden(items_ordenados: list[dict[str, Any]]) -> dict[str, An
 
             actualizaciones_realizadas: dict[str, float] = {}
 
-            # 1) Actualizar Inventario_Insumos_Mermas
             if ws_insumos and consumo_insumos:
                 vals_ins = ws_insumos.get_all_values()
                 if len(vals_ins) >= 2:
@@ -447,7 +445,6 @@ def descontar_stock_orden(items_ordenados: list[dict[str, Any]]) -> dict[str, An
                     if batch_ins:
                         ws_insumos.batch_update(batch_ins, value_input_option="USER_ENTERED")
 
-            # 2) Actualizar Inventario_Bebidas
             if ws_bebidas and consumo_bebidas:
                 vals_beb = ws_bebidas.get_all_values()
                 if len(vals_beb) >= 2:
