@@ -88,7 +88,7 @@ def obtener_menu(response: Response, categoria: str | None = None) -> list[ItemM
     if categoria:
         items = [i for i in items if i.categoria.casefold() == categoria.casefold()]
 
-    response.headers["Cache-Control"] = "public, max-age=60"
+    response.headers["Cache-Control"] = "no-store, must-revalidate"
     return items
 
 
