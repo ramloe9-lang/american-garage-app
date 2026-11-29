@@ -1,4 +1,4 @@
-"""Conexión segura a Google Sheets (gspread + oauth2client, Service Account) con caché y descuento de stock."""
+"""Conexión segura a Google Sheets (gspread + oauth2client, Service Account) con caché y stock."""
 import json
 import logging
 import re
@@ -18,7 +18,7 @@ from .config import get_settings
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-# Permiso completo para leer menú/inventario y descontar stock al confirmar órdenes
+# Permiso completo para leer menú/inventario y descontar o restablecer stock
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 TZ_LOCAL = ZoneInfo("America/Mexico_City")
 
@@ -183,7 +183,6 @@ def evaluar_disponibilidad_producto(
     """Determina si un producto tiene stock suficiente y si debe llevar 'Sugerencia del chef'."""
     pid = str(producto_id or "").strip().upper()
 
-    # Si es bebida directa (BEB-xxx), revisar su stock en Inventario_Bebidas
     if pid.startswith("BEB") and df_bebidas is not None and not df_bebidas.empty:
         for _, row in df_bebidas.iterrows():
             if str(row.get("ID_Bebida", "")).strip().upper() == pid:
@@ -338,7 +337,7 @@ def _descargar() -> dict[str, pd.DataFrame]:
 
 
 def invalidar_cache_tablas() -> None:
-    """Limpia la caché en memoria para forzar lectura fresca tras descontar stock."""
+    """Limpia la caché en memoria para forzar lectura fresca tras descontar o restablecer stock."""
     for attr in ("clear", "invalidate"):
         fn = getattr(_cache, attr, None)
         if callable(fn):
@@ -369,10 +368,12 @@ def _col_a_letra(col_idx_1_based: int) -> str:
     return resultado
 
 
-def descontar_stock_orden(items_ordenados: list[dict[str, Any]]) -> dict[str, Any]:
-    """Descuenta en Google Sheets los insumos y bebidas usados en una orden."""
+def _aplicar_movimiento_stock(
+    items_ordenados: list[dict[str, Any]], signo: float
+) -> dict[str, Any]:
+    """Aplica resta (signo=-1.0) o devolución (signo=+1.0) de stock en Google Sheets."""
     if not items_ordenados:
-        return {"actualizado": False, "descuentos": {}}
+        return {"actualizado": False, "nuevos_stocks": {}}
 
     with _stock_lock:
         try:
@@ -402,8 +403,8 @@ def descontar_stock_orden(items_ordenados: list[dict[str, Any]]) -> dict[str, An
                     if pid:
                         recetas_por_producto[pid] = parsear_receta_insumos(ing_txt)
 
-            consumo_insumos: dict[str, float] = {}
-            consumo_bebidas: dict[str, float] = {}
+            movimiento_insumos: dict[str, float] = {}
+            movimiento_bebidas: dict[str, float] = {}
 
             for item in items_ordenados:
                 pid = str(item.get("producto_id", "")).strip().upper()
@@ -412,18 +413,24 @@ def descontar_stock_orden(items_ordenados: list[dict[str, Any]]) -> dict[str, An
                     continue
 
                 if pid.startswith("BEB"):
-                    consumo_bebidas[pid] = consumo_bebidas.get(pid, 0.0) + float(cantidad_pedida)
+                    movimiento_bebidas[pid] = movimiento_bebidas.get(pid, 0.0) + float(
+                        cantidad_pedida
+                    )
                 else:
                     for ing_id, cant_unitaria in recetas_por_producto.get(pid, []):
-                        total_gasto = round(cant_unitaria * cantidad_pedida, 4)
+                        total_mov = round(cant_unitaria * cantidad_pedida, 4)
                         if ing_id.startswith("BEB"):
-                            consumo_bebidas[ing_id] = consumo_bebidas.get(ing_id, 0.0) + total_gasto
+                            movimiento_bebidas[ing_id] = (
+                                movimiento_bebidas.get(ing_id, 0.0) + total_mov
+                            )
                         else:
-                            consumo_insumos[ing_id] = consumo_insumos.get(ing_id, 0.0) + total_gasto
+                            movimiento_insumos[ing_id] = (
+                                movimiento_insumos.get(ing_id, 0.0) + total_mov
+                            )
 
             actualizaciones_realizadas: dict[str, float] = {}
 
-            if ws_insumos and consumo_insumos:
+            if ws_insumos and movimiento_insumos:
                 vals_ins = ws_insumos.get_all_values()
                 if len(vals_ins) >= 2:
                     enc_ins = [h.strip() for h in vals_ins[0]]
@@ -436,16 +443,22 @@ def descontar_stock_orden(items_ordenados: list[dict[str, Any]]) -> dict[str, An
                         if len(fila) <= col_id:
                             continue
                         ins_id = fila[col_id].strip().upper()
-                        if ins_id in consumo_insumos:
-                            actual = _a_float(fila[col_stock] if len(fila) > col_stock else 0, 0.0)
-                            nuevo = round(max(0.0, actual - consumo_insumos[ins_id]), 4)
-                            batch_ins.append({"range": f"{letra_stock}{row_num}", "values": [[nuevo]]})
+                        if ins_id in movimiento_insumos:
+                            actual = _a_float(
+                                fila[col_stock] if len(fila) > col_stock else 0, 0.0
+                            )
+                            nuevo = round(
+                                max(0.0, actual + (signo * movimiento_insumos[ins_id])), 4
+                            )
+                            batch_ins.append(
+                                {"range": f"{letra_stock}{row_num}", "values": [[nuevo]]}
+                            )
                             actualizaciones_realizadas[ins_id] = nuevo
 
                     if batch_ins:
                         ws_insumos.batch_update(batch_ins, value_input_option="USER_ENTERED")
 
-            if ws_bebidas and consumo_bebidas:
+            if ws_bebidas and movimiento_bebidas:
                 vals_beb = ws_bebidas.get_all_values()
                 if len(vals_beb) >= 2:
                     enc_beb = [h.strip() for h in vals_beb[0]]
@@ -458,10 +471,16 @@ def descontar_stock_orden(items_ordenados: list[dict[str, Any]]) -> dict[str, An
                         if len(fila) <= col_id:
                             continue
                         beb_id = fila[col_id].strip().upper()
-                        if beb_id in consumo_bebidas:
-                            actual = _a_float(fila[col_cant] if len(fila) > col_cant else 0, 0.0)
-                            nuevo = round(max(0.0, actual - consumo_bebidas[beb_id]), 4)
-                            batch_beb.append({"range": f"{letra_cant}{row_num}", "values": [[nuevo]]})
+                        if beb_id in movimiento_bebidas:
+                            actual = _a_float(
+                                fila[col_cant] if len(fila) > col_cant else 0, 0.0
+                            )
+                            nuevo = round(
+                                max(0.0, actual + (signo * movimiento_bebidas[beb_id])), 4
+                            )
+                            batch_beb.append(
+                                {"range": f"{letra_cant}{row_num}", "values": [[nuevo]]}
+                            )
                             actualizaciones_realizadas[beb_id] = nuevo
 
                     if batch_beb:
@@ -470,8 +489,18 @@ def descontar_stock_orden(items_ordenados: list[dict[str, Any]]) -> dict[str, An
             invalidar_cache_tablas()
             return {"actualizado": True, "nuevos_stocks": actualizaciones_realizadas}
         except Exception as exc:
-            logger.exception("Error descontando stock en Google Sheets: %s", exc)
+            logger.exception("Error actualizando stock en Google Sheets: %s", exc)
             return {"actualizado": False, "error": str(exc)}
+
+
+def descontar_stock_orden(items_ordenados: list[dict[str, Any]]) -> dict[str, Any]:
+    """Descuenta en Google Sheets los insumos y bebidas usados en una orden."""
+    return _aplicar_movimiento_stock(items_ordenados, signo=-1.0)
+
+
+def restablecer_stock_orden(items_ordenados: list[dict[str, Any]]) -> dict[str, Any]:
+    """Devuelve al Google Sheet los insumos y bebidas de una orden regresada."""
+    return _aplicar_movimiento_stock(items_ordenados, signo=+1.0)
 
 
 def obtener_dashboard() -> list[dict[str, str]]:
