@@ -11,6 +11,11 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+try:
+    import psycopg
+except ImportError:
+    psycopg = None  # type: ignore[assignment]
+
 TipoEstacion = Literal["alimento", "bebida"]
 FiltroEstacion = Literal["todos", "alimento", "bebida"]
 MetodoPago = Literal["efectivo", "tarjeta"]
@@ -39,6 +44,9 @@ DIAS_SEMANA_ES = [
     "Sabado",
     "Domingo",
 ]
+
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+NEGOCIO_ID = os.environ.get("VISIAK_NEGOCIO_ID", "default").strip() or "default"
 
 DATA_DIR = Path(os.environ.get("VISIAK_DATA_DIR") or os.environ.get("RENDER_DISK_PATH") or "data")
 REGISTRO_FILE = DATA_DIR / "visiak_registro_ventas.json"
@@ -214,15 +222,71 @@ def _dias_restantes_y_alerta(ahora_utc: datetime | None = None) -> tuple[int, bo
     return dias_restantes, alerta
 
 
+def _postgres_disponible() -> bool:
+    return bool(DATABASE_URL and psycopg is not None)
+
+
+def _inicializar_tabla_postgres() -> None:
+    if not _postgres_disponible():
+        return
+    with psycopg.connect(DATABASE_URL) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS visiak_estado_registro (
+                    negocio_id TEXT PRIMARY KEY,
+                    ciclo_anio_mes TEXT NOT NULL DEFAULT '',
+                    reinicios_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+                    registros_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+                    actualizado_en TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+                """
+            )
+        conn.commit()
+
+
 def _guardar_estado_persistente_locked() -> None:
-    """Guarda el registro de ventas y el contador de reinicios en disco."""
+    """Guarda el registro de ventas en PostgreSQL (Neon) y respaldo local en disco."""
+    payload = {
+        "ciclo_anio_mes": _ciclo_anio_mes,
+        "reinicios_por_fecha_operativa": _reinicios_por_fecha_operativa,
+        "registro_ventas_dias": _registro_ventas_dias,
+    }
+
+    if _postgres_disponible():
+        try:
+            _inicializar_tabla_postgres()
+            with psycopg.connect(DATABASE_URL) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO visiak_estado_registro (
+                            negocio_id,
+                            ciclo_anio_mes,
+                            reinicios_json,
+                            registros_json,
+                            actualizado_en
+                        )
+                        VALUES (%s, %s, %s::jsonb, %s::jsonb, NOW())
+                        ON CONFLICT (negocio_id) DO UPDATE SET
+                            ciclo_anio_mes = EXCLUDED.ciclo_anio_mes,
+                            reinicios_json = EXCLUDED.reinicios_json,
+                            registros_json = EXCLUDED.registros_json,
+                            actualizado_en = NOW()
+                        """,
+                        (
+                            NEGOCIO_ID,
+                            _ciclo_anio_mes,
+                            json.dumps(_reinicios_por_fecha_operativa, ensure_ascii=False),
+                            json.dumps(_registro_ventas_dias, ensure_ascii=False),
+                        ),
+                    )
+                conn.commit()
+        except Exception:
+            pass
+
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        payload = {
-            "ciclo_anio_mes": _ciclo_anio_mes,
-            "reinicios_por_fecha_operativa": _reinicios_por_fecha_operativa,
-            "registro_ventas_dias": _registro_ventas_dias,
-        }
         tmp_file = REGISTRO_FILE.with_suffix(".tmp")
         tmp_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp_file.replace(REGISTRO_FILE)
@@ -231,35 +295,63 @@ def _guardar_estado_persistente_locked() -> None:
 
 
 def _cargar_estado_persistente() -> None:
-    """Carga el registro de ventas desde disco al iniciar."""
+    """Carga el registro de ventas desde PostgreSQL (o respaldo local) al iniciar."""
     global _ciclo_anio_mes, _reinicios_por_fecha_operativa, _registro_ventas_dias
     _, _, ciclo_actual = _obtener_fecha_operativa_local()
     with _lock:
         _ciclo_anio_mes = ciclo_actual
-        if not REGISTRO_FILE.exists():
-            return
-        try:
-            raw = json.loads(REGISTRO_FILE.read_text(encoding="utf-8"))
-            guardado_ciclo = str(raw.get("ciclo_anio_mes") or "")
-            dias_guardados = raw.get("registro_ventas_dias") or {}
-            reinicios_guardados = raw.get("reinicios_por_fecha_operativa") or {}
+        raw: dict[str, Any] | None = None
 
-            if guardado_ciclo and guardado_ciclo != ciclo_actual:
-                _registro_ventas_dias = {}
-                _reinicios_por_fecha_operativa = {}
+        if _postgres_disponible():
+            try:
+                _inicializar_tabla_postgres()
+                with psycopg.connect(DATABASE_URL) as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """
+                            SELECT ciclo_anio_mes, reinicios_json, registros_json
+                            FROM visiak_estado_registro
+                            WHERE negocio_id = %s
+                            """,
+                            (NEGOCIO_ID,),
+                        )
+                        fila = cur.fetchone()
+                        if fila:
+                            raw = {
+                                "ciclo_anio_mes": fila[0] or "",
+                                "reinicios_por_fecha_operativa": fila[1] or {},
+                                "registro_ventas_dias": fila[2] or {},
+                            }
+            except Exception:
+                raw = None
+
+        if raw is None and REGISTRO_FILE.exists():
+            try:
+                raw = json.loads(REGISTRO_FILE.read_text(encoding="utf-8"))
+            except Exception:
+                raw = None
+
+        if not raw:
+            return
+
+        guardado_ciclo = str(raw.get("ciclo_anio_mes") or "")
+        dias_guardados = raw.get("registro_ventas_dias") or {}
+        reinicios_guardados = raw.get("reinicios_por_fecha_operativa") or {}
+
+        if guardado_ciclo and guardado_ciclo != ciclo_actual:
+            _registro_ventas_dias = {}
+            _reinicios_por_fecha_operativa = {}
+            _guardar_estado_persistente_locked()
+        else:
+            _registro_ventas_dias = dict(dias_guardados)
+            _reinicios_por_fecha_operativa = {
+                str(k): int(v) for k, v in reinicios_guardados.items()
+            }
+            if len(_registro_ventas_dias) > 30:
+                claves_ordenadas = sorted(_registro_ventas_dias.keys())
+                for k in claves_ordenadas[:-30]:
+                    _registro_ventas_dias.pop(k, None)
                 _guardar_estado_persistente_locked()
-            else:
-                _registro_ventas_dias = dict(dias_guardados)
-                _reinicios_por_fecha_operativa = {
-                    str(k): int(v) for k, v in reinicios_guardados.items()
-                }
-                if len(_registro_ventas_dias) > 30:
-                    claves_ordenadas = sorted(_registro_ventas_dias.keys())
-                    for k in claves_ordenadas[:-30]:
-                        _registro_ventas_dias.pop(k, None)
-                    _guardar_estado_persistente_locked()
-        except Exception:
-            pass
 
 
 _cargar_estado_persistente()
@@ -708,7 +800,9 @@ def obtener_resumen_dia() -> dict[str, Any]:
         metricas = _calcular_metricas_cuentas(cuentas_del_dia)
 
         registro_previo = _registro_ventas_dias.get(fecha_op_iso)
-        cuentas_previas_reinicios = int(registro_previo.get("cuentas_totales", 0)) if registro_previo else 0
+        cuentas_previas_reinicios = (
+            int(registro_previo.get("cuentas_totales", 0)) if registro_previo else 0
+        )
 
         return {
             "fecha_operativa": fecha_op_iso,
@@ -761,7 +855,8 @@ def cerrar_dia_actual() -> dict[str, Any]:
                 metricas_corte["cantidad_cuentas"]
             )
             existente["subtotal_ventas"] = round(
-                float(existente.get("subtotal_ventas", 0)) + float(metricas_corte["subtotal_ventas"]),
+                float(existente.get("subtotal_ventas", 0))
+                + float(metricas_corte["subtotal_ventas"]),
                 2,
             )
             existente["propinas_totales"] = round(
@@ -844,7 +939,11 @@ def cerrar_dia_actual() -> dict[str, Any]:
                 if not lista:
                     return None
                 top = max(lista, key=lambda x: x["cantidad"])
-                return {"nombre": top["nombre"], "cantidad": top["cantidad"]} if top["cantidad"] > 0 else None
+                return (
+                    {"nombre": top["nombre"], "cantidad": top["cantidad"]}
+                    if top["cantidad"] > 0
+                    else None
+                )
 
             existente["alimento_mas_vendido"] = _max_item(existente["desglose_alimentos"])
             existente["bebida_mas_vendido"] = _max_item(existente["desglose_bebidas"])
