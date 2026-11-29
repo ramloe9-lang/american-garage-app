@@ -1,7 +1,14 @@
 import inspect
 from typing import Any, Callable
+
 from fastapi import APIRouter, Response
 from starlette.concurrency import run_in_threadpool
+
+from .sheets import (
+    evaluar_disponibilidad_producto,
+    evaluar_estado_insumos,
+    obtener_tablas,
+)
 
 
 def crear_router_publico(obtener_menu_completo_func: Callable[..., Any]):
@@ -9,7 +16,6 @@ def crear_router_publico(obtener_menu_completo_func: Callable[..., Any]):
 
     @router.get("/public")
     async def obtener_menu_publico(response: Response):
-        # Capturamos la respuesta del menú completo y las cabeceras del clima real
         internal_response = Response()
         sig = inspect.signature(obtener_menu_completo_func)
         kwargs = {"response": internal_response} if "response" in sig.parameters else {}
@@ -21,18 +27,25 @@ def crear_router_publico(obtener_menu_completo_func: Callable[..., Any]):
             if hasattr(res, "__await__"):
                 res = await res
 
-        # Obtenemos la temperatura real calculada en el backend
-        temp_val = internal_response.headers.get("X-Temperatura", "16")
+        # Cargamos insumos y bebidas para evaluar caducidad (3 días) y disponibilidad real
+        estado_insumos: dict[str, dict[str, Any]] = {}
+        df_bebidas = None
+        try:
+            tablas = await run_in_threadpool(obtener_tablas)
+            estado_insumos = evaluar_estado_insumos(tablas.get("Inventario_Insumos_Mermas"))
+            df_bebidas = tablas.get("Inventario_Bebidas")
+        except Exception:
+            estado_insumos = {}
+            df_bebidas = None
 
+        temp_val = internal_response.headers.get("X-Temperatura", "16")
         try:
             temperatura_base = float(temp_val)
         except (ValueError, TypeError):
             temperatura_base = 16.0
 
-        # Mantenemos tu compensación de + 4.0 grados
         temperatura_compensada = temperatura_base + 3.0
 
-        # Lógica estricta de umbrales: menor a 18°C es frío, mayor a 25°C es calor
         if temperatura_compensada < 18.0:
             modo_val = "frio"
         elif temperatura_compensada > 25.0:
@@ -40,7 +53,6 @@ def crear_router_publico(obtener_menu_completo_func: Callable[..., Any]):
         else:
             modo_val = "indiferente"
 
-        # Campos privados a excluir de los productos
         campos_privados = {
             "precio_costo",
             "costo",
@@ -72,23 +84,21 @@ def crear_router_publico(obtener_menu_completo_func: Callable[..., Any]):
                     or data.get("imagen_url")
                     or data.get("Imagen_URL")
                 )
-                
+
                 if imagen_val and str(imagen_val).strip() not in ["", "none", "null", "undefined"]:
                     data["imagenUrl"] = str(imagen_val).strip()
                 else:
                     data["imagenUrl"] = None
 
                 # --- EXTRACCIÓN BLINDADA DE LA DESCRIPCIÓN ---
-                desc_val = None
-                if isinstance(data, dict):
-                    desc_val = (
-                        data.get("descripcion")
-                        or data.get("Descripcion")
-                        or data.get("Descripción")
-                        or data.get("descripcion_larga")
-                        or data.get("detalles")
-                    )
-                
+                desc_val = (
+                    data.get("descripcion")
+                    or data.get("Descripcion")
+                    or data.get("Descripción")
+                    or data.get("descripcion_larga")
+                    or data.get("detalles")
+                )
+
                 if not desc_val and hasattr(item, "__dict__"):
                     item_dict = item.__dict__
                     desc_val = (
@@ -132,11 +142,40 @@ def crear_router_publico(obtener_menu_completo_func: Callable[..., Any]):
                 data["temp_ideal"] = valor_final
                 data["temperatura"] = valor_final
 
+                # --- DISPONIBILIDAD (CADUCIDAD / STOCK) Y SUGERENCIA DEL CHEF (<= 3 DÍAS) ---
+                prod_id = (
+                    data.get("producto_id")
+                    or data.get("ID_Producto")
+                    or data.get("id")
+                    or ""
+                )
+                ingredientes_raw = (
+                    data.get("Ingredientes_Clave")
+                    or data.get("ingredientes_clave")
+                    or data.get("ingredientes")
+                    or ""
+                )
+
+                eval_disp = evaluar_disponibilidad_producto(
+                    producto_id=str(prod_id),
+                    ingredientes_clave=ingredientes_raw,
+                    estado_insumos=estado_insumos,
+                    df_bebidas=df_bebidas,
+                )
+
+                en_stock = bool(eval_disp["en_stock"])
+                es_sugerencia_chef = bool(eval_disp["sugerencia_chef"]) and en_stock
+
+                data["en_stock"] = en_stock
+                data["disponible"] = en_stock
+                data["agotado"] = not en_stock
+                data["sugerencia_chef"] = es_sugerencia_chef
+                data["etiqueta_chef"] = "Sugerencia del chef" if es_sugerencia_chef else None
+
             items_filtrados.append(data)
 
         response.headers["Cache-Control"] = "public, max-age=60"
 
-        # Devolvemos el clima con los umbrales correctos y el menú con imágenes y descripciones listas
         return {
             "clima": {
                 "ciudad": "Querétaro",
