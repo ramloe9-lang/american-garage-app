@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from .sheets import descontar_stock_orden
+
 try:
     import psycopg
 except ImportError:
@@ -518,7 +520,15 @@ def crear_comanda(payload: NuevaComandaIn) -> ComandaOut:
         _comandas.append(comanda)
         if len(_comandas) > 200:
             del _comandas[:-200]
-        return comanda
+
+    items_para_descontar = [
+        {"producto_id": it.producto_id, "cantidad": it.cantidad}
+        for it in payload.items
+    ]
+    if items_para_descontar:
+        descontar_stock_orden(items_para_descontar)
+
+    return comanda
 
 
 @router.get("/comandas", response_model=list[ComandaOut])
