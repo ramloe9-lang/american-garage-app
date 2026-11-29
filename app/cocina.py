@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from .sheets import descontar_stock_orden
+from .sheets import descontar_stock_orden, restablecer_stock_orden
 
 try:
     import psycopg
@@ -50,7 +50,9 @@ DIAS_SEMANA_ES = [
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 NEGOCIO_ID = os.environ.get("VISIAK_NEGOCIO_ID", "default").strip() or "default"
 
-DATA_DIR = Path(os.environ.get("VISIAK_DATA_DIR") or os.environ.get("RENDER_DISK_PATH") or "data")
+DATA_DIR = Path(
+    os.environ.get("VISIAK_DATA_DIR") or os.environ.get("RENDER_DISK_PATH") or "data"
+)
 REGISTRO_FILE = DATA_DIR / "visiak_registro_ventas.json"
 
 
@@ -179,7 +181,9 @@ CATEGORIAS_BEBIDA = {
 }
 
 
-def _inferir_tipo(producto_id: str, categoria: str, tipo_explicito: str | None) -> TipoEstacion:
+def _inferir_tipo(
+    producto_id: str, categoria: str, tipo_explicito: str | None
+) -> TipoEstacion:
     if tipo_explicito in ("alimento", "bebida"):
         return tipo_explicito  # type: ignore[return-value]
     if producto_id.strip().upper().startswith("BEB"):
@@ -194,7 +198,9 @@ def _es_combo(producto_id: str, categoria: str, nombre: str) -> bool:
     return "combo" in texto
 
 
-def _obtener_fecha_operativa_local(ahora_utc: datetime | None = None) -> tuple[str, str, str]:
+def _obtener_fecha_operativa_local(
+    ahora_utc: datetime | None = None,
+) -> tuple[str, str, str]:
     """Día operativo de 3:00 AM a 3:00 AM en zona horaria local."""
     base_utc = ahora_utc or datetime.now(timezone.utc)
     local_dt = base_utc.astimezone(TZ_LOCAL)
@@ -290,7 +296,9 @@ def _guardar_estado_persistente_locked() -> None:
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         tmp_file = REGISTRO_FILE.with_suffix(".tmp")
-        tmp_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp_file.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         tmp_file.replace(REGISTRO_FILE)
     except OSError:
         pass
@@ -376,8 +384,80 @@ def _asegurar_cuenta_mesa_locked(mesa_key: str) -> tuple[str, int]:
     if mesa_key not in _cuenta_activa_id_por_mesa:
         siguiente_num = _contador_cuenta_por_mesa.get(mesa_key, 0) + 1
         _contador_cuenta_por_mesa[mesa_key] = siguiente_num
-        _cuenta_activa_id_por_mesa[mesa_key] = f"cta-{mesa_key}-{siguiente_num}-{str(uuid.uuid4())[:6]}"
+        _cuenta_activa_id_por_mesa[mesa_key] = (
+            f"cta-{mesa_key}-{siguiente_num}-{str(uuid.uuid4())[:6]}"
+        )
     return _cuenta_activa_id_por_mesa[mesa_key], _contador_cuenta_por_mesa[mesa_key]
+
+
+def _retirar_items_de_cuenta_mesa_locked(
+    mesa_key: str,
+    numero_ronda: int,
+    items_regresados: list[ItemComandaOut],
+) -> None:
+    """Ajusta la cuenta abierta de la mesa si se regresa una orden antes de cobrar."""
+    rondas_mesa = _cuentas_por_mesa.get(mesa_key)
+    if not rondas_mesa or not items_regresados:
+        return
+
+    pendientes_por_clave: dict[tuple[str, str], int] = {}
+    for it in items_regresados:
+        clave = (it.producto_id.strip().upper(), it.nombre.strip().lower())
+        pendientes_por_clave[clave] = pendientes_por_clave.get(clave, 0) + max(
+            1, int(it.cantidad)
+        )
+
+    def _descontar_en_ronda(ronda_dict: dict[str, Any]) -> None:
+        items_ronda = list(ronda_dict.get("items", []))
+        nuevos_items: list[dict[str, Any]] = []
+        nuevo_subtotal = 0.0
+
+        for r_item in items_ronda:
+            clave = (
+                str(r_item.get("producto_id", "")).strip().upper(),
+                str(r_item.get("nombre", "")).strip().lower(),
+            )
+            cant_actual = max(0, int(r_item.get("cantidad", 0)))
+            cant_a_quitar = pendientes_por_clave.get(clave, 0)
+
+            if cant_a_quitar > 0 and cant_actual > 0:
+                quitado = min(cant_actual, cant_a_quitar)
+                pendientes_por_clave[clave] = cant_a_quitar - quitado
+                restante = cant_actual - quitado
+                if restante > 0:
+                    precio_unit = float(r_item.get("precio", 0))
+                    if precio_unit <= 0 and cant_actual > 0:
+                        precio_unit = (
+                            float(r_item.get("subtotal", 0)) / cant_actual
+                        )
+                    copia = dict(r_item)
+                    copia["cantidad"] = restante
+                    copia["subtotal"] = round(precio_unit * restante, 2)
+                    nuevos_items.append(copia)
+                    nuevo_subtotal = round(nuevo_subtotal + copia["subtotal"], 2)
+            else:
+                sub_item = float(r_item.get("subtotal", 0))
+                nuevos_items.append(r_item)
+                nuevo_subtotal = round(nuevo_subtotal + sub_item, 2)
+
+        ronda_dict["items"] = nuevos_items
+        ronda_dict["subtotalRonda"] = nuevo_subtotal
+
+    # Primero intentamos en la ronda coincidente y, si queda algo, en el resto de rondas abiertas
+    for ronda in rondas_mesa:
+        if int(ronda.get("numeroRonda", -1)) == int(numero_ronda):
+            _descontar_en_ronda(ronda)
+
+    if any(v > 0 for v in pendientes_por_clave.values()):
+        for ronda in rondas_mesa:
+            if int(ronda.get("numeroRonda", -1)) != int(numero_ronda):
+                _descontar_en_ronda(ronda)
+
+    _cuentas_por_mesa[mesa_key] = [
+        r for r in rondas_mesa if r.get("items") or float(r.get("subtotalRonda", 0)) > 0
+    ]
+    if not _cuentas_por_mesa[mesa_key]:
+        _cuentas_por_mesa.pop(mesa_key, None)
 
 
 def _calcular_metricas_cuentas(cuentas: list[CuentaPagadaRecord]) -> dict[str, Any]:
@@ -531,6 +611,64 @@ def crear_comanda(payload: NuevaComandaIn) -> ComandaOut:
     return comanda
 
 
+@router.post("/comandas/{comanda_id}/regresar")
+def regresar_orden(comanda_id: str, payload: CompletarComandaIn) -> dict[str, Any]:
+    with _lock:
+        comanda = next((c for c in _comandas if c.id == comanda_id), None)
+        if not comanda:
+            raise HTTPException(status_code=404, detail="Comanda no encontrada.")
+
+        if payload.estacion == "todos":
+            items_a_regresar = list(comanda.items)
+        else:
+            items_a_regresar = [it for it in comanda.items if it.tipo == payload.estacion]
+
+        if not items_a_regresar:
+            raise HTTPException(
+                status_code=400,
+                detail="No hay ítems para regresar en esa estación.",
+            )
+
+        if any(it.entregado for it in items_a_regresar):
+            raise HTTPException(
+                status_code=400,
+                detail="No se puede regresar una orden que ya fue entregada en mesa.",
+            )
+
+        items_payload = [
+            {"producto_id": it.producto_id, "cantidad": it.cantidad}
+            for it in items_a_regresar
+        ]
+
+        _retirar_items_de_cuenta_mesa_locked(
+            mesa_key=comanda.mesa,
+            numero_ronda=comanda.numero_ronda,
+            items_regresados=items_a_regresar,
+        )
+
+        if payload.estacion == "todos":
+            _comandas.remove(comanda)
+            restantes: list[ItemComandaOut] = []
+        else:
+            restantes = [it for it in comanda.items if it.tipo != payload.estacion]
+            if restantes:
+                comanda.items = restantes
+                comanda.completada_total = all(i.listo for i in restantes)
+                comanda.ultima_actualizacion = datetime.now(timezone.utc)
+            else:
+                _comandas.remove(comanda)
+
+    resultado_stock = restablecer_stock_orden(items_payload)
+    return {
+        "regresada": True,
+        "comanda_id": comanda_id,
+        "estacion": payload.estacion,
+        "items_restantes_en_comanda": len(restantes),
+        "mensaje": "Los insumos fueron restablecidos correctamente.",
+        "inventario": resultado_stock,
+    }
+
+
 @router.get("/comandas", response_model=list[ComandaOut])
 def listar_comandas(incluir_completadas: bool = True) -> list[ComandaOut]:
     with _lock:
@@ -639,7 +777,8 @@ def marcar_entregado_mesa(payload: EntregarMesaIn) -> dict[str, Any]:
 
         if items_entregados:
             listo_en = max(
-                (it.completado_en or comanda.ultima_actualizacion) for it in items_entregados
+                (it.completado_en or comanda.ultima_actualizacion)
+                for it in items_entregados
             ).isoformat()
             _entregas_anteriores.append(
                 {
@@ -767,12 +906,16 @@ def listar_cuentas_por_cobrar() -> list[dict[str, Any]]:
 
 
 @router.post("/cuentas-por-cobrar/{cuenta_cobro_id}/pagar")
-def pagar_cuenta_por_cobrar(cuenta_cobro_id: str, payload: PagarCuentaIn) -> dict[str, Any]:
+def pagar_cuenta_por_cobrar(
+    cuenta_cobro_id: str, payload: PagarCuentaIn
+) -> dict[str, Any]:
     ahora = datetime.now(timezone.utc)
     with _lock:
         cuenta = _cuentas_por_cobrar.pop(cuenta_cobro_id, None)
         if not cuenta:
-            raise HTTPException(status_code=404, detail="Cuenta por cobrar no encontrada.")
+            raise HTTPException(
+                status_code=404, detail="Cuenta por cobrar no encontrada."
+            )
 
         subtotal = round(float(cuenta.get("subtotal", 0)), 2)
         propina = round(float(payload.propina), 2)
@@ -875,7 +1018,8 @@ def cerrar_dia_actual() -> dict[str, Any]:
                 2,
             )
             existente["total_general"] = round(
-                float(existente.get("total_general", 0)) + float(metricas_corte["total_general"]),
+                float(existente.get("total_general", 0))
+                + float(metricas_corte["total_general"]),
                 2,
             )
             existente["total_efectivo"] = round(
@@ -884,7 +1028,8 @@ def cerrar_dia_actual() -> dict[str, Any]:
                 2,
             )
             existente["total_tarjeta"] = round(
-                float(existente.get("total_tarjeta", 0)) + float(metricas_corte["total_tarjeta"]),
+                float(existente.get("total_tarjeta", 0))
+                + float(metricas_corte["total_tarjeta"]),
                 2,
             )
             existente["subtotal_alimentos"] = round(
@@ -995,7 +1140,8 @@ def obtener_registro_ventas() -> dict[str, Any]:
     with _lock:
         _asegurar_ciclo_mensual_locked(ciclo_actual)
         registros_ordenados = [
-            _registro_ventas_dias[k] for k in sorted(_registro_ventas_dias.keys(), reverse=True)
+            _registro_ventas_dias[k]
+            for k in sorted(_registro_ventas_dias.keys(), reverse=True)
         ]
 
     return {
