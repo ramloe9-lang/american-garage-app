@@ -147,6 +147,20 @@ export interface RegistroVentasResponse {
   registros: RegistroDiaVenta[];
 }
 
+export interface UmbralesTiempo {
+  verdeMaxMin: number;
+  amarilloMaxMin: number;
+}
+
+export interface EstadoTiempo {
+  minutos: number;
+  label: string;
+  bgBarra: string;
+  bordeTarjeta: string;
+  badgeTexto: string;
+  porcentaje: number;
+}
+
 const API_BASE =
   (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_URL ||
   "https://american-garage-app.onrender.com";
@@ -171,34 +185,11 @@ function formatoHoraCorta(fechaIso?: string | null): string {
   });
 }
 
-function obtenerEstadoTiempo(fechaIso: string): {
-  minutos: number;
-  label: string;
-  bgBarra: string;
-  bordeTarjeta: string;
-  badgeTexto: string;
-  porcentaje: number;
-};
-function obtenerEstadoTiempo(
-  fechaIso: string,
-  ahoraMs: number,
-  umbrales: { verdeMaxMin: number; amarilloMaxMin: number }
-): {
-  minutos: number;
-  label: string;
-  bgBarra: string;
-  bordeTarjeta: string;
-  badgeTexto: string;
-  porcentaje: number;
-};
 function obtenerEstadoTiempo(
   fechaIso: string,
   ahoraMs: number = Date.now(),
-  umbrales: { verdeMaxMin: number; amarilloMaxMin: number } = {
-    verdeMaxMin: 10,
-    amarilloMaxMin: 25,
-  }
-) {
+  umbrales: UmbralesTiempo = { verdeMaxMin: 10, amarilloMaxMin: 25 }
+): EstadoTiempo {
   const inicioMs = new Date(fechaIso).getTime();
   const minutos = Math.max(0, Math.floor((ahoraMs - inicioMs) / 60000));
   const totalUmbral = Math.max(1, umbrales.amarilloMaxMin);
@@ -1349,7 +1340,7 @@ export default function CocinaView() {
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {estatusMesas.entregas_pendientes.map((ent) => {
-                    const estadoTiempo = obtenerEstadoTiempo(
+                    const estadoTiempo: EstadoTiempo = obtenerEstadoTiempo(
                       ent.listo_en,
                       ahoraMs,
                       {
@@ -1436,7 +1427,7 @@ export default function CocinaView() {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                 {comandasActivas.map((comanda) => {
-                  const estadoTiempo = obtenerEstadoTiempo(
+                  const estadoTiempo: EstadoTiempo = obtenerEstadoTiempo(
                     comanda.creada_en,
                     ahoraMs,
                     {
@@ -1529,7 +1520,7 @@ export default function CocinaView() {
                 </h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {ordenesAnterioresCocina.map((ord) => {
-                    const estadoAnterior = obtenerEstadoTiempo(
+                    const estadoAnterior: EstadoTiempo = obtenerEstadoTiempo(
                       ord.creada_en,
                       ahoraMs,
                       {
