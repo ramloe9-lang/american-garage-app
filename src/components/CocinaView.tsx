@@ -173,8 +173,11 @@ function formatoHoraCorta(fechaIso?: string | null): string {
 
 function obtenerEstadoTiempo(
   fechaIso: string,
-  ahoraMs: number,
-  umbrales: { verdeMaxMin: number; amarilloMaxMin: number }
+  ahoraMs: number = Date.now(),
+  umbrales: { verdeMaxMin: number; amarilloMaxMin: number } = {
+    verdeMaxMin: 10,
+    amarilloMaxMin: 25,
+  }
 ) {
   const inicioMs = new Date(fechaIso).getTime();
   const minutos = Math.max(0, Math.floor((ahoraMs - inicioMs) / 60000));
