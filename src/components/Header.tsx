@@ -1,19 +1,19 @@
-import { BotonOrdenarHeader } from './BotonOrdenarHeader'
-import { BotonLlamarMesero } from './BotonLlamarMesero'
+import { BotonOrdenarHeader } from './BotonOrdenarHeader';
+import { BotonLlamarMesero } from './BotonLlamarMesero';
 
 /** Mesa desde la URL del QR (?mesa=5). Solo letras y números, máximo 3 caracteres. */
 function leerMesa(): string | null {
-  const valor = new URLSearchParams(window.location.search).get('mesa')
-  return valor && /^[A-Za-z0-9]{1,3}$/.test(valor) ? valor.toUpperCase() : null
+  const valor = new URLSearchParams(window.location.search).get('mesa');
+  return valor && /^[A-Za-z0-9]{1,3}$/.test(valor) ? valor.toUpperCase() : null;
 }
 
 interface HeaderProps {
-  productosDisponibles?: any[]
+  productosDisponibles?: any[];
 }
 
 /** Logo tipográfico: letrero de garaje con cinta de precaución y placa dorada. */
 export default function Header({ productosDisponibles = [] }: HeaderProps) {
-  const mesa = leerMesa()
+  const mesa = leerMesa();
 
   return (
     <header className="border-b border-acero">
@@ -25,27 +25,27 @@ export default function Header({ productosDisponibles = [] }: HeaderProps) {
         </h1>
 
         <div className="mt-4 flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
             <p className="inline-flex -rotate-2 items-center gap-2 rounded-sm border-2 border-oro bg-carbon px-3 py-1 font-display text-xl font-extrabold uppercase tracking-wider text-oro">
-              <span className="llama" aria-hidden="true">🔥</span>
+              <span className="llama" aria-hidden="true">
+                🔥
+              </span>
               Wings &amp; Burgers
             </p>
-            
-            {/* Solo muestra el indicador si la mesa viene especificada en la URL */}
+
             {mesa && (
-              <p className="rounded-md px-3 py-1 font-display text-lg font-bold text-yellow-400 bg-yellow-500/20 border border-yellow-500/30">
+              <p className="rounded-xl px-3.5 py-1.5 font-display text-lg font-extrabold text-yellow-300 bg-yellow-500/20 border border-yellow-500/40">
                 Mesa {mesa}
               </p>
             )}
           </div>
 
-          {/* Botones de acción del cliente agrupados: Llamar mesero y Ordenar ya */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <BotonLlamarMesero />
             <BotonOrdenarHeader productosDisponibles={productosDisponibles} />
           </div>
         </div>
       </div>
     </header>
-  )
+  );
 }
