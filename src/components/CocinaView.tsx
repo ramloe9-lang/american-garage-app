@@ -1175,7 +1175,11 @@ export default function CocinaView() {
                 <button
                   type="button"
                   onClick={() =>
-                    descargarPdfTodosLosRegistros(registroVentas.registros)
+                    descargarPdfTodosLosRegistros(
+                      registroVentas.registros,
+                      registroVentas.mes_nombre,
+                      registroVentas.anio
+                    )
                   }
                   className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-xs cursor-pointer"
                 >
@@ -1191,10 +1195,14 @@ export default function CocinaView() {
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {registroVentas.registros.map((reg) => {
+                  const regExtra = reg as RegistroDiaVenta & {
+                    cantidad_cuentas?: number;
+                    numero_reinicio_dia?: number;
+                  };
                   const cuentasDia =
-                    reg.cantidad_cuentas ?? reg.cuentas_totales ?? 0;
+                    regExtra.cantidad_cuentas ?? reg.cuentas_totales ?? 0;
                   const reiniciosDia =
-                    reg.reinicios_realizados ?? reg.numero_reinicio_dia ?? 1;
+                    reg.reinicios_realizados ?? regExtra.numero_reinicio_dia ?? 1;
 
                   return (
                     <div
