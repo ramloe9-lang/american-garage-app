@@ -171,6 +171,26 @@ function formatoHoraCorta(fechaIso?: string | null): string {
   });
 }
 
+function obtenerEstadoTiempo(fechaIso: string): {
+  minutos: number;
+  label: string;
+  bgBarra: string;
+  bordeTarjeta: string;
+  badgeTexto: string;
+  porcentaje: number;
+};
+function obtenerEstadoTiempo(
+  fechaIso: string,
+  ahoraMs: number,
+  umbrales: { verdeMaxMin: number; amarilloMaxMin: number }
+): {
+  minutos: number;
+  label: string;
+  bgBarra: string;
+  bordeTarjeta: string;
+  badgeTexto: string;
+  porcentaje: number;
+};
 function obtenerEstadoTiempo(
   fechaIso: string,
   ahoraMs: number = Date.now(),
