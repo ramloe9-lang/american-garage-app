@@ -1307,24 +1307,43 @@ export default function CocinaView() {
                   Llamados de mesero activos
                 </h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {estatusMesas.llamados_activos.map((ll) => (
-                    <div
-                      key={ll.id}
-                      className="p-4 rounded-2xl bg-zinc-900 border border-amber-400/50 flex items-center justify-between gap-3"
-                    >
-                      <div>
-                        <p className="font-bold text-white">Mesa {ll.mesa}</p>
-                        <p className="text-xs text-zinc-400">{ll.motivo}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleAtenderLlamado(ll.id)}
-                        className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-extrabold text-xs cursor-pointer"
+                  {estatusMesas.llamados_activos.map((ll) => {
+                    const estadoLlamado: EstadoTiempo = obtenerEstadoTiempo(
+                      ll.creado_en,
+                      ahoraMs,
+                      {
+                        verdeMaxMin: 3,
+                        amarilloMaxMin: 8,
+                      }
+                    );
+                    return (
+                      <div
+                        key={ll.id}
+                        className={`p-4 rounded-2xl bg-zinc-900 border ${estadoLlamado.bordeTarjeta} flex items-center justify-between gap-3`}
                       >
-                        Atender
-                      </button>
-                    </div>
-                  ))}
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <p className="font-bold text-white">Mesa {ll.mesa}</p>
+                            <span
+                              className={`text-xs font-bold px-2 py-0.5 rounded-full ${estadoLlamado.badgeTexto}`}
+                            >
+                              {estadoLlamado.label}
+                            </span>
+                          </div>
+                          <p className="text-xs text-zinc-400 mt-0.5">
+                            {ll.motivo}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleAtenderLlamado(ll.id)}
+                          className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-extrabold text-xs cursor-pointer"
+                        >
+                          Atender
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1355,7 +1374,8 @@ export default function CocinaView() {
                       >
                         <div className="flex items-center justify-between">
                           <span className="font-bold text-white">
-                            Mesa {ent.mesa} · Ronda #{ent.numero_ronda}
+                            Mesa {ent.mesa} · Ronda #{ent.numero_ronda} ·{" "}
+                            {formatoHoraCorta(ent.listo_en)}
                           </span>
                           <span
                             className={`text-xs font-bold px-2.5 py-1 rounded-full ${estadoTiempo.badgeTexto}`}
