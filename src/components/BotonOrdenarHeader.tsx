@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useMesa } from '../hooks/useMesa';
 
 interface Producto {
@@ -32,8 +32,26 @@ interface BotonOrdenarHeaderProps {
   productosDisponibles?: Producto[];
 }
 
+const PRIORIDAD_CATEGORIAS = [
+  'combos',
+  'combo',
+  'alitas',
+  'wings',
+  'boneless',
+  'burgers',
+  'hamburguesas',
+  'entradas',
+  'snacks',
+  'bebidas',
+];
+
 const obtenerPrecio = (prod: Producto): number => {
   return Number(prod.precio_final ?? prod.precio_original ?? prod.precio ?? 0);
+};
+
+const normalizarCategoria = (cat?: string): string => {
+  const limpia = String(cat ?? '').trim();
+  return limpia || 'Otros';
 };
 
 const formatearHoraRonda = (fechaIso?: string): string => {
@@ -55,11 +73,13 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
   const [mostrarCatalogo, setMostrarCatalogo] = useState(false);
   const [mostrarResumen, setMostrarResumen] = useState(false);
   const [productoSeleccionado, setProductoSeleccionado] = useState<Producto | null>(null);
+  const [categoriaActivaModal, setCategoriaActivaModal] = useState<string>('Todas');
 
   const [mostrarRevisionRonda, setMostrarRevisionRonda] = useState(false);
   const [mostrarConfirmacionEnvio, setMostrarConfirmacionEnvio] = useState(false);
   const [mostrarCuentaFinalizada, setMostrarCuentaFinalizada] = useState(false);
-  const [mostrarAvisoPendientesPorConfirmar, setMostrarAvisoPendientesPorConfirmar] = useState(false);
+  const [mostrarAvisoPendientesPorConfirmar, setMostrarAvisoPendientesPorConfirmar] =
+    useState(false);
 
   const [cantidad, setCantidad] = useState<number>(1);
   const [comentarios, setComentarios] = useState<string>('');
@@ -134,6 +154,57 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
     };
   }, [mesa, cargarCuentaMesa]);
 
+  const categoriasOrdenadas = useMemo(() => {
+    const encontradas = new Map<string, string>();
+    for (const prod of productosDisponibles) {
+      const cat = normalizarCategoria(prod.categoria);
+      const clave = cat.toLowerCase();
+      if (!encontradas.has(clave)) {
+        encontradas.set(clave, cat);
+      }
+    }
+
+    return Array.from(encontradas.entries())
+      .sort(([keyA, labelA], [keyB, labelB]) => {
+        const idxA = PRIORIDAD_CATEGORIAS.findIndex((p) => keyA.includes(p));
+        const idxB = PRIORIDAD_CATEGORIAS.findIndex((p) => keyB.includes(p));
+        const rankA = idxA === -1 ? 999 : idxA;
+        const rankB = idxB === -1 ? 999 : idxB;
+        if (rankA !== rankB) return rankA - rankB;
+        return labelA.localeCompare(labelB, 'es');
+      })
+      .map(([, label]) => label);
+  }, [productosDisponibles]);
+
+  const gruposProductos = useMemo(() => {
+    const filtrados =
+      categoriaActivaModal === 'Todas'
+        ? productosDisponibles
+        : productosDisponibles.filter(
+            (p) =>
+              normalizarCategoria(p.categoria).toLowerCase() ===
+              categoriaActivaModal.toLowerCase()
+          );
+
+    const mapa = new Map<string, Producto[]>();
+    for (const prod of filtrados) {
+      const cat = normalizarCategoria(prod.categoria);
+      const lista = mapa.get(cat) || [];
+      lista.push(prod);
+      mapa.set(cat, lista);
+    }
+
+    const ordenClaves =
+      categoriaActivaModal === 'Todas'
+        ? categoriasOrdenadas.filter((c) => mapa.has(c))
+        : Array.from(mapa.keys());
+
+    return ordenClaves.map((categoria) => ({
+      categoria,
+      items: mapa.get(categoria) || [],
+    }));
+  }, [productosDisponibles, categoriaActivaModal, categoriasOrdenadas]);
+
   const abrirPersonalizacion = (prod: Producto) => {
     setProductoSeleccionado(prod);
     setCantidad(1);
@@ -148,7 +219,7 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
     const nuevoItem: ItemCarrito = {
       id: productoSeleccionado.id,
       nombre: productoSeleccionado.nombre,
-      categoria: String(productoSeleccionado.categoria ?? ''),
+      categoria: normalizarCategoria(productoSeleccionado.categoria),
       precio: precioUnitario,
       cantidad,
       comentarios,
@@ -164,7 +235,10 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
   };
 
   const subtotalCarritoActual = carrito.reduce((acc, item) => acc + item.subtotal, 0);
-  const totalRondasConfirmadas = rondasConfirmadas.reduce((acc, ronda) => acc + ronda.subtotalRonda, 0);
+  const totalRondasConfirmadas = rondasConfirmadas.reduce(
+    (acc, ronda) => acc + ronda.subtotalRonda,
+    0
+  );
   const totalGeneralCuenta = totalRondasConfirmadas + subtotalCarritoActual;
   const totalItemsEnCuenta =
     carrito.length + rondasConfirmadas.reduce((acc, ronda) => acc + ronda.items.length, 0);
@@ -176,6 +250,13 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
       return false;
     }
     return true;
+  };
+
+  const abrirCatalogo = () => {
+    if (!validarMesaActiva()) return;
+    setCategoriaActivaModal('Todas');
+    cargarCuentaMesa();
+    setMostrarCatalogo(true);
   };
 
   const solicitarRevisionPedido = () => {
@@ -332,23 +413,41 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
 
   return (
     <>
-      <div className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={abrirCatalogo}
+        className="bg-emerald-500 hover:bg-emerald-400 text-neutral-950 text-sm sm:text-base font-extrabold px-5 py-2.5 rounded-2xl transition-transform active:scale-95 flex items-center gap-2 shadow-xl border-2 border-emerald-300/70 cursor-pointer"
+      >
+        <span className="text-lg leading-none" aria-hidden="true">
+          🛒
+        </span>
+        <span>Ordenar ya</span>
+        {totalItemsEnCuenta > 0 && (
+          <span className="bg-neutral-950 text-emerald-300 text-xs font-black px-2 py-0.5 rounded-full">
+            {totalItemsEnCuenta}
+          </span>
+        )}
+      </button>
+
+      {mesa && totalItemsEnCuenta > 0 && !mostrarCatalogo && !mostrarResumen && (
         <button
           type="button"
-          onClick={() => {
-            if (!validarMesaActiva()) return;
-            cargarCuentaMesa();
-            setMostrarCatalogo(true);
-          }}
-          className="bg-green-600 hover:bg-green-500 text-white text-xs font-bold px-3 py-1.5 rounded-full transition-transform active:scale-95 flex items-center gap-1.5 shadow-lg"
+          onClick={abrirCatalogo}
+          className="fixed bottom-5 right-5 z-40 bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-extrabold text-sm px-5 py-3.5 rounded-2xl shadow-2xl border-2 border-emerald-200 flex items-center gap-2.5 transition-transform active:scale-95 cursor-pointer"
         >
-          🛒 Ordenar ya {totalItemsEnCuenta > 0 && `(${totalItemsEnCuenta})`}
+          <span className="text-lg leading-none" aria-hidden="true">
+            🛒
+          </span>
+          <span>Ordenar / Ver cuenta</span>
+          <span className="bg-neutral-950 text-emerald-300 text-xs font-black px-2.5 py-0.5 rounded-full">
+            ${totalGeneralCuenta.toFixed(2)}
+          </span>
         </button>
-      </div>
+      )}
 
       {mostrarCatalogo && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex justify-center items-center p-4">
-          <div className="bg-neutral-900 border border-neutral-800 w-full max-w-md rounded-2xl p-5 max-h-[85vh] flex flex-col relative shadow-2xl">
+          <div className="bg-neutral-900 border border-neutral-800 w-full max-w-lg rounded-2xl p-5 max-h-[88vh] flex flex-col relative shadow-2xl">
             <div className="flex justify-between items-center mb-3 pb-2 border-b border-neutral-800">
               <div>
                 <h2 className="text-lg font-bold text-yellow-400">Selecciona tus platillos</h2>
@@ -362,34 +461,65 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
               <button
                 type="button"
                 onClick={() => setMostrarCatalogo(false)}
-                className="text-neutral-400 hover:text-white text-xl font-bold p-1"
+                className="text-neutral-400 hover:text-white text-xl font-bold p-1 cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
-            <div className="space-y-2.5 overflow-y-auto pr-1 flex-1 mb-4">
-              {productosDisponibles && productosDisponibles.length > 0 ? (
-                productosDisponibles.map((prod: Producto) => {
-                  const precioProd = obtenerPrecio(prod);
+            {categoriasOrdenadas.length > 0 && (
+              <div className="flex gap-1.5 overflow-x-auto pb-2.5 mb-2 border-b border-neutral-800/80 shrink-0">
+                {['Todas', ...categoriasOrdenadas].map((cat) => {
+                  const activa = categoriaActivaModal.toLowerCase() === cat.toLowerCase();
                   return (
-                    <div
-                      key={prod.id}
-                      onClick={() => abrirPersonalizacion(prod)}
-                      className="bg-neutral-800/60 hover:bg-neutral-800 border border-neutral-700/50 p-3 rounded-xl cursor-pointer flex justify-between items-center transition-colors"
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCategoriaActivaModal(cat)}
+                      className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                        activa
+                          ? 'bg-yellow-400 text-neutral-950 shadow'
+                          : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700 border border-neutral-700/60'
+                      }`}
                     >
-                      <div>
-                        <p className="font-semibold text-white text-sm">{prod.nombre}</p>
-                        <p className="text-xs text-yellow-400 font-bold mt-0.5">
-                          ${precioProd.toFixed(2)}
-                        </p>
-                      </div>
-                      <span className="text-xs bg-yellow-500 hover:bg-yellow-400 text-neutral-950 font-bold px-2.5 py-1 rounded-lg">
-                        + Agregar
-                      </span>
-                    </div>
+                      {cat}
+                    </button>
                   );
-                })
+                })}
+              </div>
+            )}
+
+            <div className="space-y-4 overflow-y-auto pr-1 flex-1 mb-4">
+              {gruposProductos.length > 0 ? (
+                gruposProductos.map((grupo) => (
+                  <div key={grupo.categoria} className="space-y-2">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-yellow-400/90 px-1 sticky top-0 bg-neutral-900 py-1 z-10">
+                      {grupo.categoria}
+                    </h3>
+                    <div className="space-y-2">
+                      {grupo.items.map((prod: Producto) => {
+                        const precioProd = obtenerPrecio(prod);
+                        return (
+                          <div
+                            key={prod.id}
+                            onClick={() => abrirPersonalizacion(prod)}
+                            className="bg-neutral-800/60 hover:bg-neutral-800 border border-neutral-700/50 p-3 rounded-xl cursor-pointer flex justify-between items-center transition-colors"
+                          >
+                            <div>
+                              <p className="font-semibold text-white text-sm">{prod.nombre}</p>
+                              <p className="text-xs text-yellow-400 font-bold mt-0.5">
+                                ${precioProd.toFixed(2)}
+                              </p>
+                            </div>
+                            <span className="text-xs bg-yellow-500 hover:bg-yellow-400 text-neutral-950 font-bold px-2.5 py-1 rounded-lg">
+                              + Agregar
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))
               ) : (
                 <p className="text-neutral-400 text-center py-6 text-sm">
                   No hay productos disponibles por el momento.
@@ -398,13 +528,13 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
             </div>
 
             {(carrito.length > 0 || rondasConfirmadas.length > 0) && (
-              <div className="space-y-2 pt-2 border-t border-neutral-800">
+              <div className="space-y-2 pt-2 border-t border-neutral-800 shrink-0">
                 {carrito.length > 0 && (
                   <button
                     type="button"
                     onClick={solicitarRevisionPedido}
                     disabled={enviandoCocina}
-                    className="w-full bg-yellow-500 hover:bg-yellow-400 disabled:opacity-60 text-neutral-950 font-bold py-2.5 rounded-xl text-xs transition-colors shadow-lg flex justify-between px-4 items-center"
+                    className="w-full bg-yellow-500 hover:bg-yellow-400 disabled:opacity-60 text-neutral-950 font-extrabold py-2.5 rounded-xl text-xs transition-colors shadow-lg flex justify-between px-4 items-center cursor-pointer"
                   >
                     <span>
                       {enviandoCocina
@@ -424,7 +554,7 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
                     setMostrarCatalogo(false);
                     setMostrarResumen(true);
                   }}
-                  className="w-full bg-green-600 hover:bg-green-500 text-white font-bold py-2.5 rounded-xl text-xs transition-colors shadow-lg flex justify-between px-4 items-center"
+                  className="w-full bg-green-600 hover:bg-green-500 text-white font-extrabold py-2.5 rounded-xl text-xs transition-colors shadow-lg flex justify-between px-4 items-center cursor-pointer"
                 >
                   <span>Ver cuenta / Finalizar cuenta</span>
                   <span className="bg-white/20 px-2 py-0.5 rounded-full text-xs">
@@ -444,9 +574,7 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
               <p className="text-[11px] font-bold uppercase tracking-wider text-yellow-400">
                 Mesa {mesa} · Ronda #{siguienteRondaEstimada} · {horaActualRevision}
               </p>
-              <h3 className="text-base font-bold text-white mt-0.5">
-                Confirmar envío a cocina
-              </h3>
+              <h3 className="text-base font-bold text-white mt-0.5">Confirmar envío a cocina</h3>
               <p className="text-xs text-neutral-400 mt-0.5">
                 Revisa que los productos correspondan a tu mesa antes de mandar la ronda.
               </p>
@@ -484,7 +612,7 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
                 type="button"
                 disabled={enviandoCocina}
                 onClick={() => setMostrarRevisionRonda(false)}
-                className="w-1/2 bg-neutral-800 hover:bg-neutral-700 text-white font-bold py-2.5 rounded-xl text-xs transition-colors"
+                className="w-1/2 bg-neutral-800 hover:bg-neutral-700 text-white font-bold py-2.5 rounded-xl text-xs transition-colors cursor-pointer"
               >
                 Volver a editar
               </button>
@@ -492,7 +620,7 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
                 type="button"
                 disabled={enviandoCocina}
                 onClick={confirmarPedido}
-                className="w-1/2 bg-yellow-500 hover:bg-yellow-400 disabled:opacity-60 text-neutral-950 font-bold py-2.5 rounded-xl text-xs transition-colors shadow-lg"
+                className="w-1/2 bg-yellow-500 hover:bg-yellow-400 disabled:opacity-60 text-neutral-950 font-bold py-2.5 rounded-xl text-xs transition-colors shadow-lg cursor-pointer"
               >
                 {enviandoCocina ? 'Enviando...' : 'Confirmar envío'}
               </button>
@@ -507,7 +635,7 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
             <button
               type="button"
               onClick={() => setProductoSeleccionado(null)}
-              className="absolute top-4 right-4 text-neutral-400 hover:text-white text-xl font-bold"
+              className="absolute top-4 right-4 text-neutral-400 hover:text-white text-xl font-bold cursor-pointer"
             >
               ✕
             </button>
@@ -523,7 +651,7 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
                 <button
                   type="button"
                   onClick={() => setCantidad(Math.max(1, cantidad - 1))}
-                  className="w-8 h-8 bg-neutral-700 rounded-lg font-bold text-white hover:bg-neutral-600 text-base"
+                  className="w-8 h-8 bg-neutral-700 rounded-lg font-bold text-white hover:bg-neutral-600 text-base cursor-pointer"
                 >
                   -
                 </button>
@@ -531,7 +659,7 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
                 <button
                   type="button"
                   onClick={() => setCantidad(cantidad + 1)}
-                  className="w-8 h-8 bg-neutral-700 rounded-lg font-bold text-white hover:bg-neutral-600 text-base"
+                  className="w-8 h-8 bg-neutral-700 rounded-lg font-bold text-white hover:bg-neutral-600 text-base cursor-pointer"
                 >
                   +
                 </button>
@@ -553,7 +681,7 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
             <button
               type="button"
               onClick={agregarAlCarrito}
-              className="w-full bg-yellow-500 hover:bg-yellow-400 text-neutral-950 font-bold py-2.5 rounded-xl text-sm transition-colors shadow-lg"
+              className="w-full bg-yellow-500 hover:bg-yellow-400 text-neutral-950 font-bold py-2.5 rounded-xl text-sm transition-colors shadow-lg cursor-pointer"
             >
               Añadir a la orden (${(obtenerPrecio(productoSeleccionado) * cantidad).toFixed(2)})
             </button>
@@ -569,7 +697,7 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
               <button
                 type="button"
                 onClick={() => setMostrarResumen(false)}
-                className="text-neutral-400 hover:text-white text-xl font-bold p-1"
+                className="text-neutral-400 hover:text-white text-xl font-bold p-1 cursor-pointer"
               >
                 ✕
               </button>
@@ -618,14 +746,18 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
                       {item.cantidad}x {item.nombre}
                     </p>
                     {item.comentarios && (
-                      <p className="text-xs text-neutral-400 italic mt-0.5">Nota: {item.comentarios}</p>
+                      <p className="text-xs text-neutral-400 italic mt-0.5">
+                        Nota: {item.comentarios}
+                      </p>
                     )}
-                    <p className="text-xs text-yellow-400 font-bold mt-1">${item.subtotal.toFixed(2)}</p>
+                    <p className="text-xs text-yellow-400 font-bold mt-1">
+                      ${item.subtotal.toFixed(2)}
+                    </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => eliminarDelCarrito(index)}
-                    className="text-red-400 hover:text-red-300 text-xs font-bold px-2 py-1 bg-red-500/10 rounded-lg"
+                    className="text-red-400 hover:text-red-300 text-xs font-bold px-2 py-1 bg-red-500/10 rounded-lg cursor-pointer"
                   >
                     Quitar
                   </button>
@@ -643,7 +775,7 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
                     key={metodo}
                     type="button"
                     onClick={() => setMetodoPago(metodo)}
-                    className={`py-2 px-1 text-xs font-bold rounded-lg border transition-all ${
+                    className={`py-2 px-1 text-xs font-bold rounded-lg border transition-all cursor-pointer ${
                       metodoPago === metodo
                         ? 'bg-yellow-500 text-neutral-950 border-yellow-400 shadow-md'
                         : 'bg-neutral-800 text-neutral-400 border-neutral-700 hover:border-neutral-600'
@@ -672,7 +804,7 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
                   setMostrarResumen(false);
                   setMostrarCatalogo(true);
                 }}
-                className="w-1/2 bg-neutral-800 hover:bg-neutral-700 text-white font-bold py-2.5 rounded-xl text-xs transition-colors"
+                className="w-1/2 bg-neutral-800 hover:bg-neutral-700 text-white font-bold py-2.5 rounded-xl text-xs transition-colors cursor-pointer"
               >
                 Seguir pidiendo
               </button>
@@ -680,7 +812,7 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
                 type="button"
                 onClick={finalizarCuenta}
                 disabled={finalizandoCuenta}
-                className="w-1/2 bg-green-600 hover:bg-green-500 disabled:opacity-60 text-white font-bold py-2.5 rounded-xl text-xs transition-colors shadow-lg"
+                className="w-1/2 bg-green-600 hover:bg-green-500 disabled:opacity-60 text-white font-bold py-2.5 rounded-xl text-xs transition-colors shadow-lg cursor-pointer"
               >
                 {finalizandoCuenta ? 'Finalizando...' : 'Finalizar cuenta 🧾'}
               </button>
@@ -706,7 +838,7 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
                 setMostrarResumen(false);
                 setMostrarCatalogo(true);
               }}
-              className="w-full bg-amber-400 hover:bg-amber-300 text-neutral-950 font-bold py-2.5 rounded-xl text-xs transition-colors"
+              className="w-full bg-amber-400 hover:bg-amber-300 text-neutral-950 font-bold py-2.5 rounded-xl text-xs transition-colors cursor-pointer"
             >
               Aceptar
             </button>
@@ -727,7 +859,7 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
             <button
               type="button"
               onClick={() => setMostrarConfirmacionEnvio(false)}
-              className="w-full bg-green-600 hover:bg-green-500 text-white font-bold py-2.5 rounded-xl text-xs transition-colors"
+              className="w-full bg-green-600 hover:bg-green-500 text-white font-bold py-2.5 rounded-xl text-xs transition-colors cursor-pointer"
             >
               Aceptar
             </button>
@@ -743,12 +875,13 @@ export function BotonOrdenarHeader({ productosDisponibles = [] }: BotonOrdenarHe
             </div>
             <h3 className="text-base font-bold text-white mb-1">¡Cuenta finalizada!</h3>
             <p className="text-sm text-neutral-200 mb-5">
-              Tu cuenta ha sido finalizada correctamente, en un momento vendrá el mesero a entregártela.
+              Tu cuenta ha sido finalizada correctamente, en un momento vendrá el mesero a
+              entregártela.
             </p>
             <button
               type="button"
               onClick={() => setMostrarCuentaFinalizada(false)}
-              className="w-full bg-green-600 hover:bg-green-500 text-white font-bold py-2.5 rounded-xl text-xs transition-colors"
+              className="w-full bg-green-600 hover:bg-green-500 text-white font-bold py-2.5 rounded-xl text-xs transition-colors cursor-pointer"
             >
               Aceptar
             </button>
