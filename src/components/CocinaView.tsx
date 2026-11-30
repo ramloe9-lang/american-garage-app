@@ -530,7 +530,7 @@ export default function CocinaView() {
     });
   };
 
-  const handleAlternarMetodoPago = (cuenta: CuentaPorCobrar) => {
+  const handleCambiarMetodoPago = (cuenta: CuentaPorCobrar) => {
     const actual = getEstadoCobro(cuenta).metodoPago;
     const siguiente: MetodoPago = actual === "efectivo" ? "tarjeta" : "efectivo";
     actualizarEstadoCobro(cuenta.id, { metodoPago: siguiente });
@@ -1000,9 +1000,7 @@ export default function CocinaView() {
                       Producto más vendido en general
                     </span>
                     <strong className="text-sm text-white mt-0.5 block">
-                      {resumenDia.producto_mas_vendido
-                        ? `${resumenDia.producto_mas_vendido.nombre} (${resumenDia.producto_mas_vendido.cantidad})`
-                        : "Sin ventas registradas"}
+                      {formatoMasVendido(resumenDia.producto_mas_vendido)}
                     </strong>
                   </div>
 
@@ -1011,9 +1009,7 @@ export default function CocinaView() {
                       Alimento más vendido
                     </span>
                     <strong className="text-sm text-white mt-0.5 block">
-                      {resumenDia.alimento_mas_vendido
-                        ? `${resumenDia.alimento_mas_vendido.nombre} (${resumenDia.alimento_mas_vendido.cantidad})`
-                        : "Sin alimentos vendidos"}
+                      {formatoMasVendido(resumenDia.alimento_mas_vendido)}
                     </strong>
                   </div>
 
@@ -1022,9 +1018,7 @@ export default function CocinaView() {
                       Bebida más vendida
                     </span>
                     <strong className="text-sm text-white mt-0.5 block">
-                      {resumenDia.bebida_mas_vendido
-                        ? `${resumenDia.bebida_mas_vendido.nombre} (${resumenDia.bebida_mas_vendido.cantidad})`
-                        : "Sin bebidas vendidas"}
+                      {formatoMasVendido(resumenDia.bebida_mas_vendido)}
                     </strong>
                   </div>
 
@@ -1033,9 +1027,7 @@ export default function CocinaView() {
                       Combo más vendido
                     </span>
                     <strong className="text-sm text-amber-300 mt-0.5 block">
-                      {resumenDia.combo_mas_vendido
-                        ? `${resumenDia.combo_mas_vendido.nombre} (${resumenDia.combo_mas_vendido.cantidad})`
-                        : "Sin combos vendidos"}
+                      {formatoMasVendido(resumenDia.combo_mas_vendido)}
                     </strong>
                   </div>
                 </div>
@@ -1175,11 +1167,7 @@ export default function CocinaView() {
                 <button
                   type="button"
                   onClick={() =>
-                    descargarPdfTodosLosRegistros(
-                      registroVentas.registros,
-                      registroVentas.mes_nombre,
-                      registroVentas.anio
-                    )
+                    descargarPdfTodosLosRegistros(registroVentas.registros)
                   }
                   className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-xs cursor-pointer"
                 >
@@ -1195,14 +1183,24 @@ export default function CocinaView() {
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {registroVentas.registros.map((reg) => {
-                  const regExtra = reg as RegistroDiaVenta & {
+                  const regExt = reg as RegistroDiaVenta & {
                     cantidad_cuentas?: number;
+                    cuentas_totales?: number;
+                    reinicios_realizados?: number;
                     numero_reinicio_dia?: number;
+                    total_efectivo?: number;
+                    total_tarjeta?: number;
+                    producto_mas_vendido?: ProductoMasVendidoInfo | null;
+                    alimento_mas_vendido?: ProductoMasVendidoInfo | null;
+                    bebida_mas_vendido?: ProductoMasVendidoInfo | null;
+                    combo_mas_vendido?: ProductoMasVendidoInfo | null;
                   };
                   const cuentasDia =
-                    regExtra.cantidad_cuentas ?? reg.cuentas_totales ?? 0;
+                    regExt.cantidad_cuentas ?? regExt.cuentas_totales ?? 0;
                   const reiniciosDia =
-                    reg.reinicios_realizados ?? regExtra.numero_reinicio_dia ?? 1;
+                    regExt.reinicios_realizados ??
+                    regExt.numero_reinicio_dia ??
+                    1;
 
                   return (
                     <div
@@ -1234,7 +1232,7 @@ export default function CocinaView() {
                             Producto más vendido
                           </span>
                           <strong className="text-white mt-0.5 block">
-                            {formatoMasVendido(reg.producto_mas_vendido)}
+                            {formatoMasVendido(regExt.producto_mas_vendido)}
                           </strong>
                         </div>
 
@@ -1243,7 +1241,7 @@ export default function CocinaView() {
                             Alimento más vendido
                           </span>
                           <strong className="text-white mt-0.5 block">
-                            {formatoMasVendido(reg.alimento_mas_vendido)}
+                            {formatoMasVendido(regExt.alimento_mas_vendido)}
                           </strong>
                         </div>
 
@@ -1252,7 +1250,7 @@ export default function CocinaView() {
                             Bebida más vendida
                           </span>
                           <strong className="text-white mt-0.5 block">
-                            {formatoMasVendido(reg.bebida_mas_vendido)}
+                            {formatoMasVendido(regExt.bebida_mas_vendido)}
                           </strong>
                         </div>
 
@@ -1261,19 +1259,19 @@ export default function CocinaView() {
                             Combo más vendido
                           </span>
                           <strong className="text-amber-300 mt-0.5 block">
-                            {formatoMasVendido(reg.combo_mas_vendido)}
+                            {formatoMasVendido(regExt.combo_mas_vendido)}
                           </strong>
                         </div>
                       </div>
 
                       <div className="text-xs text-zinc-300 space-y-1.5 pt-2 border-t border-zinc-800">
-                        {typeof reg.total_efectivo === "number" ||
-                        typeof reg.total_tarjeta === "number" ? (
+                        {typeof regExt.total_efectivo === "number" ||
+                        typeof regExt.total_tarjeta === "number" ? (
                           <div className="flex justify-between text-zinc-400">
                             <span>Efectivo / Tarjeta:</span>
                             <span>
-                              {formatoMoneda(reg.total_efectivo ?? 0)} /{" "}
-                              {formatoMoneda(reg.total_tarjeta ?? 0)}
+                              {formatoMoneda(regExt.total_efectivo ?? 0)} /{" "}
+                              {formatoMoneda(regExt.total_tarjeta ?? 0)}
                             </span>
                           </div>
                         ) : null}
@@ -1329,15 +1327,14 @@ export default function CocinaView() {
                             Cuenta #{numeroCuenta}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleAlternarMetodoPago(cuenta)}
-                          className="px-3 py-1 rounded-lg text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-amber-300 border border-zinc-700 cursor-pointer"
+                        <span
+                          aria-disabled="true"
+                          className="px-3 py-1 rounded-lg text-xs font-bold bg-zinc-950 text-amber-300 border border-zinc-700/80 cursor-not-allowed select-none"
                         >
                           {estado.metodoPago === "efectivo"
                             ? "Efectivo"
                             : "Tarjeta"}
-                        </button>
+                        </span>
                       </div>
 
                       {cuenta.rondas && cuenta.rondas.length > 0 && (
@@ -1398,6 +1395,24 @@ export default function CocinaView() {
                           }
                           className="w-24 px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white"
                         />
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <span className="text-xs text-zinc-400">
+                          Método:{" "}
+                          <strong className="text-white">
+                            {estado.metodoPago === "efectivo"
+                              ? "Efectivo"
+                              : "Tarjeta"}
+                          </strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleCambiarMetodoPago(cuenta)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-rose-600 hover:bg-rose-500 text-white border border-rose-400/50 transition cursor-pointer"
+                        >
+                          Cambiar método de pago
+                        </button>
                       </div>
 
                       <div className="text-sm space-y-1 pt-2 border-t border-zinc-800">
