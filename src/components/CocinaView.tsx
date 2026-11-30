@@ -1167,7 +1167,11 @@ export default function CocinaView() {
                 <button
                   type="button"
                   onClick={() =>
-                    descargarPdfTodosLosRegistros(registroVentas.registros)
+                    descargarPdfTodosLosRegistros(
+                      registroVentas.registros,
+                      registroVentas.mes_nombre,
+                      registroVentas.anio
+                    )
                   }
                   className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-xs cursor-pointer"
                 >
