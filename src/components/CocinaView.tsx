@@ -7,7 +7,11 @@ import {
 
 export type TipoEstacion = "alimento" | "bebida";
 export type FiltroEstacion = "todos" | "alimento" | "bebida";
-export type VistaActiva = FiltroEstacion | "estatus_mesas" | "cuentas" | "registro_ventas";
+export type VistaActiva =
+  | FiltroEstacion
+  | "estatus_mesas"
+  | "cuentas"
+  | "registro_ventas";
 export type MetodoPago = "efectivo" | "tarjeta";
 
 export interface ItemComanda {
@@ -183,7 +187,10 @@ function obtenerEstadoTiempo(
       bgBarra: "bg-emerald-500",
       bordeTarjeta: "border-emerald-500/50",
       badgeTexto: "text-emerald-300 bg-emerald-950/70",
-      porcentaje: Math.min(100, Math.max(10, (minutos / Math.max(1, umbrales.verdeMaxMin)) * 100)),
+      porcentaje: Math.min(
+        100,
+        Math.max(10, (minutos / Math.max(1, umbrales.verdeMaxMin)) * 100)
+      ),
     };
   }
   if (minutos < umbrales.amarilloMaxMin) {
@@ -194,7 +201,10 @@ function obtenerEstadoTiempo(
       bgBarra: "bg-amber-400",
       bordeTarjeta: "border-amber-400/60",
       badgeTexto: "text-amber-300 bg-amber-950/70",
-      porcentaje: Math.min(100, Math.max(25, ((minutos - umbrales.verdeMaxMin) / rango) * 100)),
+      porcentaje: Math.min(
+        100,
+        Math.max(25, ((minutos - umbrales.verdeMaxMin) / rango) * 100)
+      ),
     };
   }
   return {
@@ -221,7 +231,9 @@ export default function CocinaView() {
   });
 
   const filtroEstacion: FiltroEstacion =
-    vista === "estatus_mesas" || vista === "cuentas" || vista === "registro_ventas"
+    vista === "estatus_mesas" ||
+    vista === "cuentas" ||
+    vista === "registro_ventas"
       ? "todos"
       : vista;
 
@@ -233,7 +245,9 @@ export default function CocinaView() {
     ordenes_anteriores: [],
   });
   const [cuentasPorCobrar, setCuentasPorCobrar] = useState<CuentaPorCobrar[]>([]);
-  const [cobroPorCuentaId, setCobroPorCuentaId] = useState<Record<string, EstadoCobroLocal>>({});
+  const [cobroPorCuentaId, setCobroPorCuentaId] = useState<
+    Record<string, EstadoCobroLocal>
+  >({});
   const [pagandoId, setPagandoId] = useState<string | null>(null);
 
   const [registroVentas, setRegistroVentas] = useState<RegistroVentasResponse>({
@@ -254,6 +268,14 @@ export default function CocinaView() {
     diferencia: number;
   } | null>(null);
 
+  const [comandaParaRegresar, setComandaParaRegresar] = useState<Comanda | null>(
+    null
+  );
+  const [regresandoComanda, setRegresandoComanda] = useState(false);
+  const [mensajeInsumosRestablecidos, setMensajeInsumosRestablecidos] = useState<
+    string | null
+  >(null);
+
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [mostrarAnteriores, setMostrarAnteriores] = useState(false);
@@ -271,9 +293,12 @@ export default function CocinaView() {
 
   const cargarRegistroVentas = useCallback(async (dispararAlertaSiAplica = false) => {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/cocina/registro-ventas?t=${Date.now()}`, {
-        cache: "no-store",
-      });
+      const res = await fetch(
+        `${API_BASE}/api/v1/cocina/registro-ventas?t=${Date.now()}`,
+        {
+          cache: "no-store",
+        }
+      );
       if (!res.ok) return;
       const data: RegistroVentasResponse = await res.json();
       setRegistroVentas(data);
@@ -288,9 +313,12 @@ export default function CocinaView() {
   const cargarTodo = useCallback(async () => {
     try {
       const [resComandas, resMesas, resCuentas, resRegistro] = await Promise.all([
-        fetch(`${API_BASE}/api/v1/cocina/comandas?incluir_completadas=true&t=${Date.now()}`, {
-          cache: "no-store",
-        }),
+        fetch(
+          `${API_BASE}/api/v1/cocina/comandas?incluir_completadas=true&t=${Date.now()}`,
+          {
+            cache: "no-store",
+          }
+        ),
         fetch(`${API_BASE}/api/v1/cocina/estatus-mesas?t=${Date.now()}`, {
           cache: "no-store",
         }),
@@ -360,7 +388,8 @@ export default function CocinaView() {
   };
 
   const itemCoincideEstacion = useCallback(
-    (item: ItemComanda) => filtroEstacion === "todos" || item.tipo === filtroEstacion,
+    (item: ItemComanda) =>
+      filtroEstacion === "todos" || item.tipo === filtroEstacion,
     [filtroEstacion]
   );
 
@@ -368,7 +397,9 @@ export default function CocinaView() {
     return comandas
       .map((c) => ({
         ...c,
-        itemsVisiblesPendientes: c.items.filter((it) => !it.listo && itemCoincideEstacion(it)),
+        itemsVisiblesPendientes: c.items.filter(
+          (it) => !it.listo && itemCoincideEstacion(it)
+        ),
       }))
       .filter((c) => c.itemsVisiblesPendientes.length > 0);
   }, [comandas, itemCoincideEstacion]);
@@ -462,7 +493,10 @@ export default function CocinaView() {
     );
   };
 
-  const actualizarEstadoCobro = (cuentaId: string, parcial: Partial<EstadoCobroLocal>) => {
+  const actualizarEstadoCobro = (
+    cuentaId: string,
+    parcial: Partial<EstadoCobroLocal>
+  ) => {
     setCobroPorCuentaId((prev) => {
       const actual = prev[cuentaId] || {
         propinaMonto: 0,
@@ -483,7 +517,10 @@ export default function CocinaView() {
     actualizarEstadoCobro(cuenta.id, { metodoPago: siguiente });
   };
 
-  const handleSeleccionarPropinaPorcentaje = (cuenta: CuentaPorCobrar, porcentaje: 10 | 20) => {
+  const handleSeleccionarPropinaPorcentaje = (
+    cuenta: CuentaPorCobrar,
+    porcentaje: 10 | 20
+  ) => {
     const actual = getEstadoCobro(cuenta);
     const clave = String(porcentaje) as "10" | "20";
     if (actual.tipoPropina === clave) {
@@ -494,7 +531,8 @@ export default function CocinaView() {
       });
       return;
     }
-    const calculada = Math.round(cuenta.subtotal * (porcentaje / 100) * 100) / 100;
+    const calculada =
+      Math.round(cuenta.subtotal * (porcentaje / 100) * 100) / 100;
     actualizarEstadoCobro(cuenta.id, {
       propinaMonto: calculada,
       tipoPropina: clave,
@@ -508,7 +546,10 @@ export default function CocinaView() {
     actualizarEstadoCobro(cuentaId, {
       montoPersoTexto: limpio,
       tipoPropina: limpio === "" ? "ninguna" : "perso",
-      propinaMonto: !Number.isNaN(numerico) && numerico >= 0 ? Math.round(numerico * 100) / 100 : 0,
+      propinaMonto:
+        !Number.isNaN(numerico) && numerico >= 0
+          ? Math.round(numerico * 100) / 100
+          : 0,
     });
   };
 
@@ -517,7 +558,9 @@ export default function CocinaView() {
     setPagandoId(cuenta.id);
     try {
       const res = await fetch(
-        `${API_BASE}/api/v1/cocina/cuentas-por-cobrar/${encodeURIComponent(cuenta.id)}/pagar`,
+        `${API_BASE}/api/v1/cocina/cuentas-por-cobrar/${encodeURIComponent(
+          cuenta.id
+        )}/pagar`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -552,9 +595,12 @@ export default function CocinaView() {
     setResultadoVentaEsperada(null);
     setVentaEsperadaTexto("");
     try {
-      const res = await fetch(`${API_BASE}/api/v1/cocina/resumen-dia?t=${Date.now()}`, {
-        cache: "no-store",
-      });
+      const res = await fetch(
+        `${API_BASE}/api/v1/cocina/resumen-dia?t=${Date.now()}`,
+        {
+          cache: "no-store",
+        }
+      );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data: ResumenDiaResponse = await res.json();
       setResumenDia(data);
@@ -612,16 +658,62 @@ export default function CocinaView() {
     }
   };
 
+  const handleConfirmarRegresarOrden = async () => {
+    if (!comandaParaRegresar) return;
+    const target = comandaParaRegresar;
+    setRegresandoComanda(true);
+    setError(null);
+
+    try {
+      const res = await fetch(
+        `${API_BASE}/api/v1/cocina/comandas/${encodeURIComponent(
+          target.id
+        )}/regresar`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ estacion: filtroEstacion }),
+        }
+      );
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.detail || `HTTP ${res.status}`);
+      }
+
+      setComandaParaRegresar(null);
+      setMensajeInsumosRestablecidos(
+        data?.mensaje ||
+          `Orden de Mesa ${target.mesa} regresada: los insumos fueron restablecidos correctamente.`
+      );
+      await cargarTodo();
+    } catch (err) {
+      setComandaParaRegresar(null);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No se pudo regresar la orden ni restablecer los insumos."
+      );
+    } finally {
+      setRegresandoComanda(false);
+    }
+  };
+
   const handleMarcarListo = async (comandaId: string) => {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/cocina/comandas/${comandaId}/completar`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ estacion: filtroEstacion }),
-      });
+      const res = await fetch(
+        `${API_BASE}/api/v1/cocina/comandas/${comandaId}/completar`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ estacion: filtroEstacion }),
+        }
+      );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const actualizada: Comanda = await res.json();
-      setComandas((prev) => prev.map((c) => (c.id === comandaId ? actualizada : c)));
+      setComandas((prev) =>
+        prev.map((c) => (c.id === comandaId ? actualizada : c))
+      );
       await cargarTodo();
     } catch {
       setError("Error al marcar la orden como lista.");
@@ -630,14 +722,19 @@ export default function CocinaView() {
 
   const handleRestaurar = async (comandaId: string) => {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/cocina/comandas/${comandaId}/restaurar`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ estacion: filtroEstacion }),
-      });
+      const res = await fetch(
+        `${API_BASE}/api/v1/cocina/comandas/${comandaId}/restaurar`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ estacion: filtroEstacion }),
+        }
+      );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const actualizada: Comanda = await res.json();
-      setComandas((prev) => prev.map((c) => (c.id === comandaId ? actualizada : c)));
+      setComandas((prev) =>
+        prev.map((c) => (c.id === comandaId ? actualizada : c))
+      );
       await cargarTodo();
     } catch {
       setError("Error al restaurar la orden.");
@@ -646,14 +743,17 @@ export default function CocinaView() {
 
   const handleMarcarEntregadoMesa = async (entrega: EntregaPendienteMesa) => {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/cocina/estatus-mesas/entregar`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          comanda_id: entrega.comanda_id,
-          estacion: entrega.estacion,
-        }),
-      });
+      const res = await fetch(
+        `${API_BASE}/api/v1/cocina/estatus-mesas/entregar`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            comanda_id: entrega.comanda_id,
+            estacion: entrega.estacion,
+          }),
+        }
+      );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       await cargarTodo();
     } catch {
@@ -664,7 +764,9 @@ export default function CocinaView() {
   const handleAtenderLlamado = async (llamadoId: string) => {
     try {
       const res = await fetch(
-        `${API_BASE}/api/v1/cocina/llamados-mesero/${encodeURIComponent(llamadoId)}/atender`,
+        `${API_BASE}/api/v1/cocina/llamados-mesero/${encodeURIComponent(
+          llamadoId
+        )}/atender`,
         {
           method: "PATCH",
         }
@@ -715,11 +817,19 @@ export default function CocinaView() {
               { key: "bebida", label: "Solo bebidas" },
               {
                 key: "estatus_mesas",
-                label: `Estatus mesas${totalAlertasEstatusMesas > 0 ? ` (${totalAlertasEstatusMesas})` : ""}`,
+                label: `Estatus mesas${
+                  totalAlertasEstatusMesas > 0
+                    ? ` (${totalAlertasEstatusMesas})`
+                    : ""
+                }`,
               },
               {
                 key: "cuentas",
-                label: `Cuentas${cuentasPorCobrar.length > 0 ? ` (${cuentasPorCobrar.length})` : ""}`,
+                label: `Cuentas${
+                  cuentasPorCobrar.length > 0
+                    ? ` (${cuentasPorCobrar.length})`
+                    : ""
+                }`,
               },
             ] as const
           ).map((tab) => {
@@ -750,15 +860,17 @@ export default function CocinaView() {
             </button>
           )}
 
-          {vista !== "estatus_mesas" && vista !== "cuentas" && vista !== "registro_ventas" && (
-            <button
-              type="button"
-              onClick={() => setMostrarAnteriores((v) => !v)}
-              className="px-4 py-3 rounded-xl text-sm md:text-base font-semibold bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-600 cursor-pointer"
-            >
-              Órdenes anteriores ({ordenesAnterioresCocina.length})
-            </button>
-          )}
+          {vista !== "estatus_mesas" &&
+            vista !== "cuentas" &&
+            vista !== "registro_ventas" && (
+              <button
+                type="button"
+                onClick={() => setMostrarAnteriores((v) => !v)}
+                className="px-4 py-3 rounded-xl text-sm md:text-base font-semibold bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-600 cursor-pointer"
+              >
+                Órdenes anteriores ({ordenesAnterioresCocina.length})
+              </button>
+            )}
 
           <button
             type="button"
@@ -779,8 +891,15 @@ export default function CocinaView() {
       </header>
 
       {error && (
-        <div className="mt-4 p-3 rounded-xl bg-rose-950/80 border border-rose-500 text-rose-200 text-sm">
-          {error}
+        <div className="mt-4 p-3 rounded-xl bg-rose-950/80 border border-rose-500 text-rose-200 text-sm flex items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="text-xs font-bold underline cursor-pointer"
+          >
+            Cerrar
+          </button>
         </div>
       )}
 
@@ -796,7 +915,8 @@ export default function CocinaView() {
                 {registroVentas.dias_restantes_reseteo}{" "}
                 {registroVentas.dias_restantes_reseteo === 1 ? "día" : "días"}
               </strong>{" "}
-              para que se resetee el registro de ventas; si quieres descargarlo te quedan{" "}
+              para que se resetee el registro de ventas; si quieres descargarlo te
+              quedan{" "}
               <strong className="text-white">
                 {registroVentas.dias_restantes_reseteo}{" "}
                 {registroVentas.dias_restantes_reseteo === 1 ? "día" : "días"}
@@ -853,7 +973,9 @@ export default function CocinaView() {
                     ? `${resumenDia.fecha_operativa_etiqueta} · Reinicio de día #${resumenDia.numero_reinicio_dia}`
                     : "Resumen del día"}
                 </p>
-                <h2 className="text-xl font-extrabold text-amber-400 mt-0.5">Resumen del día</h2>
+                <h2 className="text-xl font-extrabold text-amber-400 mt-0.5">
+                  Resumen del día
+                </h2>
               </div>
               <button
                 type="button"
@@ -869,12 +991,16 @@ export default function CocinaView() {
             </div>
 
             {cargandoResumenDia || !resumenDia ? (
-              <p className="text-sm text-zinc-400 py-8 text-center">Calculando resumen...</p>
+              <p className="text-sm text-zinc-400 py-8 text-center">
+                Calculando resumen...
+              </p>
             ) : (
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                   <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                    <span className="text-zinc-400 block">Producto más vendido en general</span>
+                    <span className="text-zinc-400 block">
+                      Producto más vendido en general
+                    </span>
                     <strong className="text-sm text-white mt-0.5 block">
                       {resumenDia.producto_mas_vendido
                         ? `${resumenDia.producto_mas_vendido.nombre} (${resumenDia.producto_mas_vendido.cantidad})`
@@ -883,7 +1009,9 @@ export default function CocinaView() {
                   </div>
 
                   <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                    <span className="text-zinc-400 block">Alimento más vendido</span>
+                    <span className="text-zinc-400 block">
+                      Alimento más vendido
+                    </span>
                     <strong className="text-sm text-white mt-0.5 block">
                       {resumenDia.alimento_mas_vendido
                         ? `${resumenDia.alimento_mas_vendido.nombre} (${resumenDia.alimento_mas_vendido.cantidad})`
@@ -892,7 +1020,9 @@ export default function CocinaView() {
                   </div>
 
                   <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                    <span className="text-zinc-400 block">Bebida más vendida</span>
+                    <span className="text-zinc-400 block">
+                      Bebida más vendida
+                    </span>
                     <strong className="text-sm text-white mt-0.5 block">
                       {resumenDia.bebida_mas_vendido
                         ? `${resumenDia.bebida_mas_vendido.nombre} (${resumenDia.bebida_mas_vendido.cantidad})`
@@ -901,7 +1031,9 @@ export default function CocinaView() {
                   </div>
 
                   <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                    <span className="text-zinc-400 block">Combo más vendido</span>
+                    <span className="text-zinc-400 block">
+                      Combo más vendido
+                    </span>
                     <strong className="text-sm text-amber-300 mt-0.5 block">
                       {resumenDia.combo_mas_vendido
                         ? `${resumenDia.combo_mas_vendido.nombre} (${resumenDia.combo_mas_vendido.cantidad})`
@@ -918,69 +1050,18 @@ export default function CocinaView() {
                     </span>
                   </div>
                   <div className="flex justify-between text-zinc-300">
-                    <span>Propinas recaudadas hoy:</span>
-                    <span className="font-bold text-emerald-400">
+                    <span>Propinas acumuladas:</span>
+                    <span className="font-bold text-emerald-300">
                       {formatoMoneda(resumenDia.propinas_totales)}
                     </span>
                   </div>
-                  <div className="flex justify-between text-xs text-zinc-400 pt-1 border-t border-zinc-800/80">
-                    <span>Efectivo: {formatoMoneda(resumenDia.total_efectivo)}</span>
-                    <span>Tarjeta: {formatoMoneda(resumenDia.total_tarjeta)}</span>
+                  <div className="flex justify-between text-base font-extrabold text-amber-400 pt-2 border-t border-zinc-800">
+                    <span>Total general:</span>
+                    <span>{formatoMoneda(resumenDia.total_general)}</span>
                   </div>
                 </div>
 
-                <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2.5">
-                  <label className="block text-xs font-bold uppercase tracking-wider text-zinc-300">
-                    Total de venta esperada:
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 text-sm">
-                      $
-                    </span>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="Ej. 5000 y presiona Enter"
-                      value={ventaEsperadaTexto}
-                      onChange={(e) => {
-                        const limpio = e.target.value.replace(/[^0-9.]/g, "");
-                        setVentaEsperadaTexto(limpio);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          calcularVentaEsperada();
-                        }
-                      }}
-                      className="w-full pl-7 pr-3 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-white text-sm font-semibold focus:outline-none focus:border-amber-400"
-                    />
-                  </div>
-
-                  {resultadoVentaEsperada && (
-                    <p
-                      className={`text-sm font-extrabold pt-1 ${
-                        resultadoVentaEsperada.logrado ? "text-emerald-400" : "text-rose-400"
-                      }`}
-                    >
-                      {resultadoVentaEsperada.logrado
-                        ? `¡Se logró la venta esperada por ${formatoMoneda(
-                            resultadoVentaEsperada.diferencia
-                          )}!`
-                        : `Faltó ${formatoMoneda(
-                            resultadoVentaEsperada.diferencia
-                          )} para llegar a lo esperado.`}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={handleCerrarDiaDefinitivo}
-                    className="px-4 py-2.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/40 text-xs font-bold transition cursor-pointer"
-                  >
-                    Reiniciar corte del día
-                  </button>
+                <div className="flex gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -988,9 +1069,16 @@ export default function CocinaView() {
                       setResultadoVentaEsperada(null);
                       setVentaEsperadaTexto("");
                     }}
-                    className="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-extrabold transition cursor-pointer"
+                    className="flex-1 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-sm cursor-pointer"
                   >
-                    Listo
+                    Cerrar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCerrarDiaDefinitivo}
+                    className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-sm cursor-pointer"
+                  >
+                    Confirmar corte y reiniciar
                   </button>
                 </div>
               </div>
@@ -999,310 +1087,207 @@ export default function CocinaView() {
         </div>
       )}
 
-      {vista === "registro_ventas" ? (
-        <main className="mt-6 space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-4 pb-3 border-b border-zinc-800">
-            <div>
-              <span className="text-xs font-extrabold uppercase tracking-widest text-amber-300 block">
-                Mes en curso
-              </span>
-              <h2 className="text-2xl font-extrabold text-white">
-                {registroVentas.mes_nombre} {registroVentas.anio}
-              </h2>
+      {comandaParaRegresar && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-zinc-900 border border-amber-400/50 p-6 text-center shadow-2xl space-y-4">
+            <h2 className="text-lg font-extrabold text-white">
+              ¿Seguro que deseas regresar esta orden?
+            </h2>
+            <p className="text-xs text-zinc-300">
+              Mesa{" "}
+              <strong className="text-amber-300">
+                {comandaParaRegresar.mesa}
+              </strong>{" "}
+              · Ronda #{comandaParaRegresar.numero_ronda}. Se devolverán los
+              insumos de esta orden al inventario y se retirarán de la cuenta
+              abierta.
+            </p>
+            <div className="grid grid-cols-2 gap-3 pt-2">
+              <button
+                type="button"
+                disabled={regresandoComanda}
+                onClick={() => setComandaParaRegresar(null)}
+                className="py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-sm transition cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={regresandoComanda}
+                onClick={handleConfirmarRegresarOrden}
+                className="py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-extrabold text-sm transition cursor-pointer"
+              >
+                {regresandoComanda ? "Regresando..." : "Sí, regresar"}
+              </button>
             </div>
+          </div>
+        </div>
+      )}
 
+      {mensajeInsumosRestablecidos && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-zinc-900 border border-emerald-500/60 p-6 text-center shadow-2xl space-y-4">
+            <h2 className="text-lg font-extrabold text-emerald-300">
+              Insumos restablecidos
+            </h2>
+            <p className="text-sm text-zinc-200">
+              {mensajeInsumosRestablecidos}
+            </p>
             <button
               type="button"
-              onClick={() =>
-                descargarPdfTodosLosRegistros(
-                  registroVentas.registros,
-                  registroVentas.mes_nombre,
-                  registroVentas.anio
-                )
-              }
-              className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-extrabold text-xs tracking-wide transition cursor-pointer shadow"
+              onClick={() => setMensajeInsumosRestablecidos(null)}
+              className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold text-sm transition cursor-pointer"
             >
-              Descargar todos los registros del día
+              Aceptar
             </button>
           </div>
+        </div>
+      )}
 
-          {registroVentas.registros.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-zinc-800 p-12 text-center text-zinc-400">
-              Aún no hay registros de días guardados en {registroVentas.mes_nombre}.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-              {registroVentas.registros.map((reg) => (
-                <article
-                  key={reg.fecha_operativa}
-                  className="rounded-2xl bg-zinc-900 border-2 border-zinc-800 p-6 flex flex-col justify-between space-y-5 shadow-xl"
+      <main className="mt-6">
+        {cargando ? (
+          <p className="text-zinc-400 text-sm">Cargando comandas...</p>
+        ) : vista === "registro_ventas" ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-white">
+                  Registro de ventas · {registroVentas.mes_nombre}{" "}
+                  {registroVentas.anio}
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  Días restantes antes del reinicio mensual:{" "}
+                  {registroVentas.dias_restantes_reseteo}
+                </p>
+              </div>
+              {registroVentas.registros.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    descargarPdfTodosLosRegistros(registroVentas.registros)
+                  }
+                  className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-xs cursor-pointer"
                 >
-                  <div className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-800">
-                      <div>
-                        <h3 className="text-xl font-extrabold text-white">
-                          {reg.fecha_operativa_etiqueta}
-                        </h3>
-                        <p className="text-xs text-zinc-400 mt-0.5">
-                          Reinicios de día realizados: {reg.reinicios_realizados} · Cuentas totales
-                          del día: {reg.cuentas_totales}
-                        </p>
-                      </div>
+                  Descargar PDF mensual
+                </button>
+              )}
+            </div>
+
+            {registroVentas.registros.length === 0 ? (
+              <div className="p-8 rounded-2xl bg-zinc-900/60 border border-zinc-800 text-center text-zinc-400 text-sm">
+                Aún no hay cortes guardados en el registro de ventas.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {registroVentas.registros.map((reg) => (
+                  <div
+                    key={reg.fecha_operativa}
+                    className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-white text-sm">
+                        {reg.fecha_operativa_etiqueta}
+                      </span>
                       <button
                         type="button"
                         onClick={() => descargarPdfRegistroDia(reg)}
-                        className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold text-xs transition cursor-pointer"
+                        className="text-xs font-bold text-amber-300 hover:underline cursor-pointer"
                       >
-                        Descargar registro de día
+                        PDF
                       </button>
                     </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                      <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                        <span className="text-zinc-400 block">Producto más vendido</span>
-                        <strong className="text-sm text-white mt-0.5 block">
-                          {reg.producto_mas_vendido
-                            ? `${reg.producto_mas_vendido.nombre} (${reg.producto_mas_vendido.cantidad})`
-                            : "Sin ventas"}
-                        </strong>
+                    <div className="text-xs text-zinc-300 space-y-1">
+                      <div className="flex justify-between">
+                        <span>Subtotal:</span>
+                        <span>{formatoMoneda(reg.subtotal_ventas)}</span>
                       </div>
-                      <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                        <span className="text-zinc-400 block">Alimento más vendido</span>
-                        <strong className="text-sm text-white mt-0.5 block">
-                          {reg.alimento_mas_vendido
-                            ? `${reg.alimento_mas_vendido.nombre} (${reg.alimento_mas_vendido.cantidad})`
-                            : "Sin alimentos"}
-                        </strong>
+                      <div className="flex justify-between">
+                        <span>Propinas:</span>
+                        <span>{formatoMoneda(reg.propinas_totales)}</span>
                       </div>
-                      <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                        <span className="text-zinc-400 block">Bebida más vendida</span>
-                        <strong className="text-sm text-white mt-0.5 block">
-                          {reg.bebida_mas_vendido
-                            ? `${reg.bebida_mas_vendido.nombre} (${reg.bebida_mas_vendido.cantidad})`
-                            : "Sin bebidas"}
-                        </strong>
-                      </div>
-                      <div className="p-3 rounded-xl bg-zinc-950 border border-zinc-800">
-                        <span className="text-zinc-400 block">Combo más vendido</span>
-                        <strong className="text-sm text-amber-300 mt-0.5 block">
-                          {reg.combo_mas_vendido
-                            ? `${reg.combo_mas_vendido.nombre} (${reg.combo_mas_vendido.cantidad})`
-                            : "Sin combos"}
-                        </strong>
-                      </div>
-                    </div>
-
-                    <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 space-y-1.5 text-sm">
-                      <div className="flex justify-between text-zinc-300">
-                        <span>Subtotal vendido (productos):</span>
-                        <span className="font-bold text-white">
-                          {formatoMoneda(reg.subtotal_ventas)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between text-zinc-300">
-                        <span>Propinas recaudadas:</span>
-                        <span className="font-bold text-emerald-400">
-                          {formatoMoneda(reg.propinas_totales)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between text-zinc-300">
-                        <span>Cuentas totales del día:</span>
-                        <span className="font-bold text-amber-300">{reg.cuentas_totales}</span>
+                      <div className="flex justify-between font-bold text-amber-400 pt-1 border-t border-zinc-800">
+                        <span>Total:</span>
+                        <span>{formatoMoneda(reg.total_general)}</span>
                       </div>
                     </div>
                   </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </main>
-      ) : vista === "cuentas" ? (
-        <main className="mt-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-amber-400">
-              Cuentas finalizadas pendientes de cobro ({cuentasPorCobrar.length})
-            </h2>
+                ))}
+              </div>
+            )}
           </div>
-
-          {cargando ? (
-            <div className="text-zinc-400 text-base py-12 text-center">Cargando cuentas...</div>
-          ) : cuentasPorCobrar.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-zinc-800 p-12 text-center text-zinc-400">
-              No hay cuentas pendientes de cobro en este momento.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-5">
-              {cuentasPorCobrar.map((cuenta) => {
+        ) : vista === "cuentas" ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {cuentasPorCobrar.length === 0 ? (
+              <div className="col-span-full p-8 rounded-2xl bg-zinc-900/60 border border-zinc-800 text-center text-zinc-400 text-sm">
+                No hay cuentas pendientes por cobrar.
+              </div>
+            ) : (
+              cuentasPorCobrar.map((cuenta) => {
                 const estado = getEstadoCobro(cuenta);
-                const totalFinal = Math.round((cuenta.subtotal + estado.propinaMonto) * 100) / 100;
-                const propina10 = Math.round(cuenta.subtotal * 0.1 * 100) / 100;
-                const propina20 = Math.round(cuenta.subtotal * 0.2 * 100) / 100;
-                const numeroCuentaLabel = cuenta.numero_cuenta ?? 1;
-
+                const totalConPropina =
+                  Math.round((cuenta.subtotal + estado.propinaMonto) * 100) /
+                  100;
                 return (
-                  <article
+                  <div
                     key={cuenta.id}
-                    className="rounded-2xl bg-zinc-900 border-2 border-amber-400/50 p-5 flex flex-col justify-between shadow-lg space-y-4"
+                    className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-3"
                   >
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between pb-3 border-b border-zinc-800">
-                        <div>
-                          <span className="text-xl font-extrabold text-white">
-                            Mesa {cuenta.mesa} · Cuenta #{numeroCuentaLabel}
-                          </span>
-                          <span className="ml-2 text-xs font-semibold uppercase px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300">
-                            Por cobrar
-                          </span>
-                        </div>
-                        <span className="text-xs text-zinc-400">
-                          {new Date(cuenta.solicitada_en).toLocaleTimeString("es-MX", {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </span>
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-lg text-white">
+                        Mesa {cuenta.mesa}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleAlternarMetodoPago(cuenta)}
+                        className="px-3 py-1 rounded-lg text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-amber-300 border border-zinc-700 cursor-pointer"
+                      >
+                        {estado.metodoPago === "efectivo"
+                          ? "Efectivo"
+                          : "Tarjeta"}
+                      </button>
+                    </div>
+
+                    <div className="flex gap-2">
+                      {([10, 20] as const).map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() =>
+                            handleSeleccionarPropinaPorcentaje(cuenta, pct)
+                          }
+                          className={`flex-1 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
+                            estado.tipoPropina === String(pct)
+                              ? "bg-emerald-500 text-zinc-950 border-emerald-400"
+                              : "bg-zinc-950 text-zinc-300 border-zinc-800"
+                          }`}
+                        >
+                          Propina {pct}%
+                        </button>
+                      ))}
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        placeholder="$ Propina"
+                        value={estado.montoPersoTexto}
+                        onChange={(e) =>
+                          handleCambioMontoPerso(cuenta.id, e.target.value)
+                        }
+                        className="w-24 px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white"
+                      />
+                    </div>
+
+                    <div className="text-sm space-y-1 pt-2 border-t border-zinc-800">
+                      <div className="flex justify-between text-zinc-300">
+                        <span>Subtotal:</span>
+                        <span>{formatoMoneda(cuenta.subtotal)}</span>
                       </div>
-
-                      <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
-                        {cuenta.rondas.map((ronda) => {
-                          const horaRonda = formatoHoraCorta(ronda.confirmadaEn);
-                          return (
-                            <div
-                              key={ronda.numeroRonda}
-                              className="p-3 rounded-xl bg-zinc-950/90 border border-zinc-800 space-y-1.5"
-                            >
-                              <div className="flex items-center justify-between text-xs font-bold text-amber-300">
-                                <span>
-                                  Ronda #{ronda.numeroRonda}
-                                  {horaRonda ? ` · ${horaRonda}` : ""}
-                                </span>
-                                <span>{formatoMoneda(ronda.subtotalRonda)}</span>
-                              </div>
-                              <ul className="space-y-1">
-                                {ronda.items.map((it, idx) => (
-                                  <li
-                                    key={`${it.producto_id}-${idx}`}
-                                    className="flex items-center justify-between text-xs text-zinc-200"
-                                  >
-                                    <span>
-                                      <strong className="text-zinc-400 mr-1">{it.cantidad}x</strong>
-                                      {it.nombre}
-                                    </span>
-                                    <span className="text-zinc-300">
-                                      {formatoMoneda(it.subtotal)}
-                                    </span>
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
-                          );
-                        })}
+                      <div className="flex justify-between text-emerald-300">
+                        <span>Propina:</span>
+                        <span>{formatoMoneda(estado.propinaMonto)}</span>
                       </div>
-
-                      <div className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-3">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-                            Propina
-                          </span>
-                          <span className="text-sm font-bold text-emerald-400">
-                            +{formatoMoneda(estado.propinaMonto)}
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleSeleccionarPropinaPorcentaje(cuenta, 10)}
-                            className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
-                              estado.tipoPropina === "10"
-                                ? "bg-amber-400 text-zinc-950 border-amber-300"
-                                : "bg-zinc-900 text-zinc-200 border-zinc-700 hover:bg-zinc-800"
-                            }`}
-                          >
-                            10% propina ({formatoMoneda(propina10)})
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleSeleccionarPropinaPorcentaje(cuenta, 20)}
-                            className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
-                              estado.tipoPropina === "20"
-                                ? "bg-amber-400 text-zinc-950 border-amber-300"
-                                : "bg-zinc-900 text-zinc-200 border-zinc-700 hover:bg-zinc-800"
-                            }`}
-                          >
-                            20% propina ({formatoMoneda(propina20)})
-                          </button>
-                        </div>
-
-                        <label className="flex items-center justify-between gap-2 text-xs font-semibold text-zinc-300">
-                          <span className="shrink-0">Monto perso:</span>
-                          <div className="relative flex-1">
-                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400">
-                              $
-                            </span>
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              placeholder="0.00"
-                              value={estado.montoPersoTexto}
-                              onChange={(e) => handleCambioMontoPerso(cuenta.id, e.target.value)}
-                              className="w-full pl-7 pr-3 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-100 text-sm font-semibold focus:outline-none focus:border-amber-400"
-                            />
-                          </div>
-                        </label>
-                      </div>
-
-                      <div className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-1.5 text-sm">
-                        <div className="flex justify-between text-zinc-400">
-                          <span>Subtotal consumo:</span>
-                          <span>{formatoMoneda(cuenta.subtotal)}</span>
-                        </div>
-                        <div className="flex justify-between text-zinc-400">
-                          <span>Propina:</span>
-                          <span>{formatoMoneda(estado.propinaMonto)}</span>
-                        </div>
-                        <div className="flex justify-between text-base font-extrabold text-white pt-1.5 border-t border-zinc-800">
-                          <span>Total final:</span>
-                          <span className="text-emerald-400">{formatoMoneda(totalFinal)}</span>
-                        </div>
-                      </div>
-
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-                            Método de pago
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleAlternarMetodoPago(cuenta)}
-                            className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-rose-600 hover:bg-rose-500 text-white border border-rose-400/50 transition cursor-pointer"
-                          >
-                            Cambiar método de pago
-                          </button>
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <div
-                            aria-disabled="true"
-                            className={`py-2.5 px-2 rounded-xl text-xs font-extrabold border text-center cursor-not-allowed select-none ${
-                              estado.metodoPago === "efectivo"
-                                ? "bg-emerald-500/20 text-emerald-300 border-emerald-400"
-                                : "bg-zinc-950 text-zinc-500 border-zinc-800/80 opacity-60"
-                            }`}
-                          >
-                            {estado.metodoPago === "efectivo" ? "✓ Efectivo" : "Efectivo"}
-                          </div>
-                          <div
-                            aria-disabled="true"
-                            className={`py-2.5 px-2 rounded-xl text-xs font-extrabold border text-center cursor-not-allowed select-none ${
-                              estado.metodoPago === "tarjeta"
-                                ? "bg-sky-500/20 text-sky-300 border-sky-400"
-                                : "bg-zinc-950 text-zinc-500 border-zinc-800/80 opacity-60"
-                            }`}
-                          >
-                            {estado.metodoPago === "tarjeta"
-                              ? "✓ Tarjeta (Terminal)"
-                              : "Tarjeta (Terminal)"}
-                          </div>
-                        </div>
+                      <div className="flex justify-between font-extrabold text-amber-400 text-base">
+                        <span>Total a cobrar:</span>
+                        <span>{formatoMoneda(totalConPropina)}</span>
                       </div>
                     </div>
 
@@ -1310,432 +1295,271 @@ export default function CocinaView() {
                       type="button"
                       disabled={pagandoId === cuenta.id}
                       onClick={() => handleCuentaPagada(cuenta)}
-                      className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 active:scale-[0.99] text-zinc-950 font-extrabold text-base tracking-wide transition cursor-pointer"
+                      className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold text-sm cursor-pointer"
                     >
-                      {pagandoId === cuenta.id ? "REGISTRANDO..." : "CUENTA PAGADA"}
+                      {pagandoId === cuenta.id
+                        ? "Registrando..."
+                        : "Marcar pagada"}
                     </button>
-                  </article>
+                  </div>
                 );
-              })}
-            </div>
-          )}
-        </main>
-      ) : vista === "estatus_mesas" ? (
-        <main className="mt-6 space-y-6">
-          {mostrarAnterioresMesas && (
-            <section className="p-4 rounded-2xl bg-zinc-900 border border-zinc-700">
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="text-lg font-bold">Órdenes anteriores · Entregas y llamados</h2>
-                <button
-                  type="button"
-                  onClick={() => setMostrarAnterioresMesas(false)}
-                  className="text-sm text-zinc-400 hover:text-white cursor-pointer"
-                >
-                  Cerrar
-                </button>
-              </div>
-
-              {totalHistorialEstatusMesas === 0 ? (
-                <p className="text-sm text-zinc-400">
-                  Aún no hay entregas ni llamados atendidos en el historial.
-                </p>
-              ) : (
-                <div className="space-y-4">
-                  {cuentasAgrupadasMesas.length > 0 && (
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                      {cuentasAgrupadasMesas.map((cuenta) => (
-                        <div
-                          key={cuenta.claveCuenta}
-                          className="p-4 rounded-2xl bg-zinc-950/90 border-2 border-zinc-700/80 space-y-3"
-                        >
-                          <div className="flex items-center justify-between pb-2 border-b border-zinc-800">
-                            <span className="font-extrabold text-base text-amber-300">
-                              Mesa {cuenta.mesa} · Cuenta #{cuenta.numeroCuenta}
-                            </span>
-                            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-zinc-800 text-zinc-300">
-                              {cuenta.rondas.length}{" "}
-                              {cuenta.rondas.length === 1 ? "ronda" : "rondas"}
-                            </span>
-                          </div>
-
-                          <div className="space-y-2.5">
-                            {cuenta.rondas.map((reg) => {
-                              const horaEntrega = formatoHoraCorta(reg.entregado_en);
-                              return (
-                                <div
-                                  key={reg.id}
-                                  className="p-3 rounded-xl bg-zinc-900 border border-zinc-800 space-y-1.5"
-                                >
-                                  <div className="flex items-center justify-between">
-                                    <span className="font-bold text-sm text-white">
-                                      Ronda #{reg.numero_ronda}
-                                      {horaEntrega ? ` · ${horaEntrega}` : ""}
-                                    </span>
-                                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/30">
-                                      Entregado
-                                    </span>
-                                  </div>
-                                  <p className="text-xs text-zinc-300">
-                                    {reg.items.map((it) => `${it.cantidad}x ${it.nombre}`).join(", ")}
-                                  </p>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {estatusMesas.llamados_atendidos.length > 0 && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                      {estatusMesas.llamados_atendidos.map((ll) => (
-                        <div
-                          key={ll.id}
-                          className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 space-y-1"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="font-bold text-base text-white">
-                              Mesa {ll.mesa} · Llamado mesero
-                            </span>
-                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/30">
-                              Atendido
-                            </span>
-                          </div>
-                          <p className="text-xs text-zinc-400">{ll.motivo}</p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </section>
-          )}
-
-          <section>
-            <h2 className="text-lg font-bold text-amber-400 mb-3">
-              Alertas de llamado al mesero ({estatusMesas.llamados_activos.length})
-            </h2>
-            {estatusMesas.llamados_activos.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-zinc-800 p-6 text-center text-sm text-zinc-400">
-                No hay llamados activos de mesero en este momento.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {estatusMesas.llamados_activos.map((llamado) => {
-                  const tiempo = obtenerEstadoTiempo(llamado.creado_en, ahoraMs, {
-                    verdeMaxMin: 3,
-                    amarilloMaxMin: 8,
-                  });
-                  const horaLlamado = formatoHoraCorta(llamado.creado_en);
-                  return (
-                    <article
-                      key={llamado.id}
-                      className={`rounded-2xl bg-zinc-900 border-2 ${tiempo.bordeTarjeta} overflow-hidden flex flex-col justify-between shadow-lg`}
-                    >
-                      <div>
-                        <div className="w-full h-3 bg-zinc-800">
-                          <div
-                            className={`h-full ${tiempo.bgBarra} transition-all duration-500`}
-                            style={{ width: `${tiempo.porcentaje}%` }}
-                          />
-                        </div>
-                        <div className="p-4">
-                          <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-800">
-                            <div>
-                              <span className="text-xl font-extrabold text-white">
-                                Mesa {llamado.mesa}
-                              </span>
-                              <span className="ml-2 text-xs font-semibold uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-300">
-                                Llamar al mesero
-                              </span>
-                            </div>
-                            <span
-                              className={`px-3 py-1 rounded-full text-sm font-bold ${tiempo.badgeTexto}`}
-                            >
-                              {tiempo.label}
-                              {horaLlamado ? ` · ${horaLlamado}` : ""}
-                            </span>
-                          </div>
-                          <p className="mt-3 text-sm text-zinc-200">{llamado.motivo}</p>
-                        </div>
-                      </div>
-                      <div className="p-4 pt-0">
-                        <button
-                          type="button"
-                          onClick={() => handleAtenderLlamado(llamado.id)}
-                          className="w-full py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-extrabold text-sm tracking-wide transition cursor-pointer"
-                        >
-                          MARCAR ATENDIDO
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
+              })
             )}
-          </section>
-
-          <section>
-            <h2 className="text-lg font-bold text-emerald-400 mb-3">
-              Platillos y bebidas listos para entregar ({estatusMesas.entregas_pendientes.length})
-            </h2>
-            {cargando ? (
-              <div className="text-zinc-400 text-base py-8 text-center">
-                Cargando estatus de mesas...
-              </div>
-            ) : estatusMesas.entregas_pendientes.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-zinc-800 p-8 text-center text-sm text-zinc-400">
-                No hay platillos ni bebidas listos pendientes de entregar a las mesas.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {estatusMesas.entregas_pendientes.map((entrega) => {
-                  const tiempo = obtenerEstadoTiempo(entrega.listo_en, ahoraMs, {
-                    verdeMaxMin: 3,
-                    amarilloMaxMin: 8,
-                  });
-                  const horaListo = formatoHoraCorta(entrega.listo_en);
-                  const etiquetaEstacion =
-                    entrega.estacion === "alimento"
-                      ? "Alimentos"
-                      : entrega.estacion === "bebida"
-                      ? "Bebidas"
-                      : "Alimentos y bebidas";
-
-                  return (
-                    <article
-                      key={entrega.id}
-                      className={`rounded-2xl bg-zinc-900 border-2 ${tiempo.bordeTarjeta} overflow-hidden flex flex-col justify-between shadow-lg`}
-                    >
-                      <div>
-                        <div className="w-full h-3 bg-zinc-800">
-                          <div
-                            className={`h-full ${tiempo.bgBarra} transition-all duration-500`}
-                            style={{ width: `${tiempo.porcentaje}%` }}
-                          />
-                        </div>
-
-                        <div className="p-4">
-                          <div className="flex items-center justify-between gap-2 pb-3 border-b border-zinc-800">
-                            <div>
-                              <span className="text-xl font-extrabold text-white">
-                                Mesa {entrega.mesa}
-                              </span>
-                              <span className="ml-2 text-sm font-medium text-zinc-400">
-                                Ronda #{entrega.numero_ronda}
-                              </span>
-                            </div>
-                            <span
-                              className={`px-3 py-1 rounded-full text-sm font-bold ${tiempo.badgeTexto}`}
-                            >
-                              {tiempo.label}
-                              {horaListo ? ` · ${horaListo}` : ""}
-                            </span>
-                          </div>
-
-                          <div className="mt-2">
-                            <span className="text-[11px] uppercase tracking-wider px-2 py-0.5 rounded bg-zinc-800 text-zinc-300">
-                              {etiquetaEstacion}
-                            </span>
-                          </div>
-
-                          <ul className="mt-3 space-y-2">
-                            {entrega.items.map((item) => (
-                              <li
-                                key={item.id}
-                                className="p-2.5 rounded-xl bg-zinc-950/90 border border-zinc-800"
-                              >
-                                <div className="flex items-start justify-between gap-2">
-                                  <span className="text-base font-semibold text-zinc-100">
-                                    <strong className="text-emerald-400 mr-1.5">
-                                      {item.cantidad}x
-                                    </strong>
-                                    {item.nombre}
-                                  </span>
-                                  <span className="text-[11px] uppercase tracking-wider px-2 py-0.5 rounded bg-zinc-800 text-zinc-300">
-                                    {item.tipo}
-                                  </span>
-                                </div>
-                                {item.notas && (
-                                  <p className="mt-1.5 text-sm font-medium text-amber-300 bg-amber-950/50 border border-amber-500/30 rounded-lg px-2.5 py-1">
-                                    Nota: {item.notas}
-                                  </p>
-                                )}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      </div>
-
-                      <div className="p-4 pt-0">
-                        <button
-                          type="button"
-                          onClick={() => handleMarcarEntregadoMesa(entrega)}
-                          className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-zinc-950 font-extrabold text-base tracking-wide transition cursor-pointer"
-                        >
-                          ENTREGADO A MESA
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-        </main>
-      ) : (
-        <>
-          {mostrarAnteriores && (
-            <section className="mt-6 p-4 rounded-2xl bg-zinc-900 border border-zinc-700">
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="text-lg font-bold">Órdenes anteriores (recuperación rápida)</h2>
-                <button
-                  type="button"
-                  onClick={() => setMostrarAnteriores(false)}
-                  className="text-sm text-zinc-400 hover:text-white cursor-pointer"
-                >
-                  Cerrar
-                </button>
-              </div>
-
-              {ordenesAnterioresCocina.length === 0 ? (
-                <p className="text-sm text-zinc-400">No hay órdenes completadas en esta vista.</p>
-              ) : (
+          </div>
+        ) : vista === "estatus_mesas" ? (
+          <div className="space-y-6">
+            {estatusMesas.llamados_activos.length > 0 && (
+              <div className="space-y-3">
+                <h2 className="text-base font-bold text-amber-300">
+                  Llamados de mesero activos
+                </h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {ordenesAnterioresCocina.map((c) => {
-                    const horaComanda = formatoHoraCorta(c.creada_en);
+                  {estatusMesas.llamados_activos.map((ll) => (
+                    <div
+                      key={ll.id}
+                      className="p-4 rounded-2xl bg-zinc-900 border border-amber-400/50 flex items-center justify-between gap-3"
+                    >
+                      <div>
+                        <p className="font-bold text-white">Mesa {ll.mesa}</p>
+                        <p className="text-xs text-zinc-400">{ll.motivo}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleAtenderLlamado(ll.id)}
+                        className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-extrabold text-xs cursor-pointer"
+                      >
+                        Atender
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <h2 className="text-base font-bold text-white">
+                Entregas pendientes en mesas
+              </h2>
+              {estatusMesas.entregas_pendientes.length === 0 ? (
+                <div className="p-8 rounded-2xl bg-zinc-900/60 border border-zinc-800 text-center text-zinc-400 text-sm">
+                  No hay entregas pendientes en mesas.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {estatusMesas.entregas_pendientes.map((ent) => {
+                    const estadoTiempo = obtenerEstadoTiempo(
+                      ent.listo_en,
+                      ahoraMs,
+                      {
+                        verdeMaxMin: 3,
+                        amarilloMaxMin: 8,
+                      }
+                    );
                     return (
                       <div
-                        key={c.id}
-                        className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-between gap-3"
+                        key={ent.id}
+                        className={`p-4 rounded-2xl bg-zinc-900 border ${estadoTiempo.bordeTarjeta} space-y-3`}
                       >
-                        <div>
-                          <div className="font-bold text-base">
-                            Mesa {c.mesa} · Ronda #{c.numero_ronda}
-                            {horaComanda ? ` · ${horaComanda}` : ""}
-                          </div>
-                          <div className="text-xs text-zinc-400 mt-0.5">
-                            {c.items
-                              .filter((it) => it.listo && itemCoincideEstacion(it))
-                              .map((it) => `${it.cantidad}x ${it.nombre}`)
-                              .join(", ")}
-                          </div>
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-white">
+                            Mesa {ent.mesa} · Ronda #{ent.numero_ronda}
+                          </span>
+                          <span
+                            className={`text-xs font-bold px-2.5 py-1 rounded-full ${estadoTiempo.badgeTexto}`}
+                          >
+                            {estadoTiempo.label}
+                          </span>
                         </div>
+                        <ul className="space-y-1 text-sm text-zinc-200">
+                          {ent.items.map((it) => (
+                            <li key={it.id}>
+                              {it.cantidad}x {it.nombre}
+                            </li>
+                          ))}
+                        </ul>
                         <button
                           type="button"
-                          onClick={() => handleRestaurar(c.id)}
-                          className="px-3 py-2 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 border border-amber-400/50 text-xs font-semibold shrink-0 cursor-pointer"
+                          onClick={() => handleMarcarEntregadoMesa(ent)}
+                          className="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold text-xs cursor-pointer"
                         >
-                          Restaurar
+                          Marcar entregado en mesa
                         </button>
                       </div>
                     );
                   })}
                 </div>
               )}
-            </section>
-          )}
+            </div>
 
-          <main className="mt-6">
-            {cargando ? (
-              <div className="text-zinc-400 text-base py-12 text-center">Cargando comandas...</div>
-            ) : comandasActivas.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-zinc-800 p-12 text-center text-zinc-400">
-                No hay órdenes pendientes en{" "}
-                <span className="text-zinc-200 font-semibold">
-                  {filtroEstacion === "todos"
-                    ? "Alimentos y bebidas"
-                    : filtroEstacion === "alimento"
-                    ? "Solo alimentos"
-                    : "Solo bebidas"}
-                </span>
-                .
+            {mostrarAnterioresMesas && cuentasAgrupadasMesas.length > 0 && (
+              <div className="space-y-3 pt-4 border-t border-zinc-800">
+                <h2 className="text-base font-bold text-zinc-300">
+                  Historial de entregas por mesa
+                </h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {cuentasAgrupadasMesas.map((cta) => (
+                    <div
+                      key={cta.claveCuenta}
+                      className="p-4 rounded-2xl bg-zinc-900/70 border border-zinc-800 space-y-2 text-xs"
+                    >
+                      <div className="font-bold text-white text-sm">
+                        Mesa {cta.mesa} · Cuenta #{cta.numeroCuenta}
+                      </div>
+                      {cta.rondas.map((r) => (
+                        <div
+                          key={r.id}
+                          className="pt-1.5 border-t border-zinc-800/80 text-zinc-300"
+                        >
+                          <span className="font-semibold text-amber-300">
+                            Ronda #{r.numero_ronda}
+                          </span>{" "}
+                          ({formatoHoraCorta(r.entregado_en)}):{" "}
+                          {r.items
+                            .map((i) => `${i.cantidad}x ${i.nombre}`)
+                            .join(", ")}
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {comandasActivas.length === 0 ? (
+              <div className="p-8 rounded-2xl bg-zinc-900/60 border border-zinc-800 text-center text-zinc-400 text-sm">
+                No hay órdenes pendientes en esta estación.
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                 {comandasActivas.map((comanda) => {
-                  const tiempo = obtenerEstadoTiempo(comanda.creada_en, ahoraMs, {
-                    verdeMaxMin: 10,
-                    amarilloMaxMin: 25,
-                  });
-                  const horaComanda = formatoHoraCorta(comanda.creada_en);
+                  const estadoTiempo = obtenerEstadoTiempo(
+                    comanda.creada_en,
+                    ahoraMs,
+                    {
+                      verdeMaxMin: 10,
+                      amarilloMaxMin: 25,
+                    }
+                  );
+
                   return (
-                    <article
+                    <div
                       key={comanda.id}
-                      className={`rounded-2xl bg-zinc-900 border-2 ${tiempo.bordeTarjeta} overflow-hidden flex flex-col justify-between shadow-lg`}
+                      className={`p-4 rounded-2xl bg-zinc-900 border ${estadoTiempo.bordeTarjeta} flex flex-col justify-between gap-4`}
                     >
-                      <div>
-                        <div className="w-full h-3 bg-zinc-800">
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <span className="text-lg font-extrabold text-white">
+                              Mesa {comanda.mesa}
+                            </span>
+                            <span className="ml-2 text-xs font-semibold text-zinc-400">
+                              Ronda #{comanda.numero_ronda} ·{" "}
+                              {formatoHoraCorta(comanda.creada_en)}
+                            </span>
+                          </div>
+                          <span
+                            className={`text-xs font-bold px-2.5 py-1 rounded-full ${estadoTiempo.badgeTexto}`}
+                          >
+                            {estadoTiempo.label}
+                          </span>
+                        </div>
+
+                        <div className="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
                           <div
-                            className={`h-full ${tiempo.bgBarra} transition-all duration-500`}
-                            style={{ width: `${tiempo.porcentaje}%` }}
+                            className={`h-full ${estadoTiempo.bgBarra} transition-all duration-500`}
+                            style={{ width: `${estadoTiempo.porcentaje}%` }}
                           />
                         </div>
 
-                        <div className="p-4">
-                          <div className="flex items-center justify-between gap-2 pb-3 border-b border-zinc-800">
-                            <div>
-                              <span className="text-xl font-extrabold text-white">
-                                Mesa {comanda.mesa}
-                              </span>
-                              <span className="ml-2 text-sm font-medium text-zinc-400">
-                                Ronda #{comanda.numero_ronda}
-                              </span>
-                            </div>
-                            <span
-                              className={`px-3 py-1 rounded-full text-sm font-bold ${tiempo.badgeTexto}`}
+                        <ul className="space-y-2">
+                          {comanda.itemsVisiblesPendientes.map((item) => (
+                            <li
+                              key={item.id}
+                              className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800/90"
                             >
-                              {tiempo.label}
-                              {horaComanda ? ` · ${horaComanda}` : ""}
-                            </span>
-                          </div>
-
-                          <ul className="mt-3 space-y-2.5">
-                            {comanda.itemsVisiblesPendientes.map((item) => (
-                              <li
-                                key={item.id}
-                                className="p-2.5 rounded-xl bg-zinc-950/90 border border-zinc-800"
-                              >
-                                <div className="flex items-start justify-between gap-2">
-                                  <span className="text-base font-semibold text-zinc-100">
-                                    <strong className="text-amber-400 mr-1.5">
-                                      {item.cantidad}x
-                                    </strong>
-                                    {item.nombre}
-                                  </span>
-                                  <span className="text-[11px] uppercase tracking-wider px-2 py-0.5 rounded bg-zinc-800 text-zinc-300">
-                                    {item.tipo}
-                                  </span>
-                                </div>
-                                {item.notas && (
-                                  <p className="mt-1.5 text-sm font-medium text-amber-300 bg-amber-950/50 border border-amber-500/30 rounded-lg px-2.5 py-1">
-                                    Nota: {item.notas}
-                                  </p>
-                                )}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
+                              <div className="flex items-center justify-between gap-2 text-sm font-bold text-white">
+                                <span>
+                                  {item.cantidad}x {item.nombre}
+                                </span>
+                                <span className="text-[11px] uppercase px-2 py-0.5 rounded bg-zinc-800 text-zinc-300">
+                                  {item.tipo}
+                                </span>
+                              </div>
+                              {item.notas && (
+                                <p className="text-xs text-amber-300 mt-1">
+                                  Nota: {item.notas}
+                                </p>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
                       </div>
 
-                      <div className="p-4 pt-0">
+                      <div className="flex items-center gap-2 pt-3 border-t border-zinc-800">
+                        <button
+                          type="button"
+                          onClick={() => setComandaParaRegresar(comanda)}
+                          className="px-3.5 py-2.5 rounded-xl text-xs md:text-sm font-bold bg-zinc-800 hover:bg-amber-950/70 text-amber-300 border border-amber-500/40 transition cursor-pointer"
+                        >
+                          Regresar orden
+                        </button>
+
                         <button
                           type="button"
                           onClick={() => handleMarcarListo(comanda.id)}
-                          className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-zinc-950 font-extrabold text-base tracking-wide transition cursor-pointer"
+                          className="flex-1 py-2.5 px-4 rounded-xl text-xs md:text-sm font-extrabold bg-emerald-500 hover:bg-emerald-400 text-zinc-950 transition cursor-pointer"
                         >
-                          LISTO
+                          Marcar listo
                         </button>
                       </div>
-                    </article>
+                    </div>
                   );
                 })}
               </div>
             )}
-          </main>
-        </>
-      )}
+
+            {mostrarAnteriores && ordenesAnterioresCocina.length > 0 && (
+              <div className="space-y-3 pt-4 border-t border-zinc-800">
+                <h2 className="text-base font-bold text-zinc-300">
+                  Órdenes completadas anteriormente
+                </h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {ordenesAnterioresCocina.map((ord) => (
+                    <div
+                      key={ord.id}
+                      className="p-4 rounded-2xl bg-zinc-900/70 border border-zinc-800 space-y-3"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-white">
+                          Mesa {ord.mesa} · Ronda #{ord.numero_ronda}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRestaurar(ord.id)}
+                          className="text-xs font-bold text-amber-300 hover:underline cursor-pointer"
+                        >
+                          Restaurar
+                        </button>
+                      </div>
+                      <ul className="space-y-1 text-xs text-zinc-300">
+                        {ord.items
+                          .filter((it) => it.listo && itemCoincideEstacion(it))
+                          .map((it) => (
+                            <li key={it.id}>
+                              {it.cantidad}x {it.nombre}
+                            </li>
+                          ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </main>
     </div>
   );
 }
