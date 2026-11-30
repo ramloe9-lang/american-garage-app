@@ -38,7 +38,7 @@ export function BotonLlamarMesero() {
 
     setEnviando(true);
     try {
-      const res = await fetch(`${API_BASE}/api/v1/cocina/llamar-mesero`, {
+      const res = await fetch(`${API_BASE}/api/v1/cocina/llamados-mesero`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
