@@ -185,6 +185,11 @@ function formatoHoraCorta(fechaIso?: string | null): string {
   });
 }
 
+function formatoMasVendido(info?: ProductoMasVendidoInfo | null): string {
+  if (!info || !info.nombre) return "Sin registro";
+  return `${info.nombre} (${info.cantidad})`;
+}
+
 function obtenerEstadoTiempo(
   fechaIso: string,
   ahoraMs: number = Date.now(),
@@ -1037,6 +1042,12 @@ export default function CocinaView() {
 
                 <div className="p-4 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2 text-sm">
                   <div className="flex justify-between text-zinc-300">
+                    <span>Cuentas cobradas en este corte:</span>
+                    <span className="font-bold text-white">
+                      {resumenDia.cantidad_cuentas}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-zinc-300">
                     <span>Subtotal vendido hoy (productos):</span>
                     <span className="font-bold text-white">
                       {formatoMoneda(resumenDia.subtotal_ventas)}
@@ -1046,6 +1057,13 @@ export default function CocinaView() {
                     <span>Propinas acumuladas:</span>
                     <span className="font-bold text-emerald-300">
                       {formatoMoneda(resumenDia.propinas_totales)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-zinc-400 text-xs pt-1">
+                    <span>Efectivo / Tarjeta:</span>
+                    <span>
+                      {formatoMoneda(resumenDia.total_efectivo)} /{" "}
+                      {formatoMoneda(resumenDia.total_tarjeta)}
                     </span>
                   </div>
                   <div className="flex justify-between text-base font-extrabold text-amber-400 pt-2 border-t border-zinc-800">
@@ -1157,11 +1175,7 @@ export default function CocinaView() {
                 <button
                   type="button"
                   onClick={() =>
-                    descargarPdfTodosLosRegistros(
-                      registroVentas.registros,
-                      registroVentas.mes_nombre,
-                      registroVentas.anio
-                    )
+                    descargarPdfTodosLosRegistros(registroVentas.registros)
                   }
                   className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-xs cursor-pointer"
                 >
@@ -1175,40 +1189,106 @@ export default function CocinaView() {
                 Aún no hay cortes guardados en el registro de ventas.
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {registroVentas.registros.map((reg) => (
-                  <div
-                    key={reg.fecha_operativa}
-                    className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-3"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-white text-sm">
-                        {reg.fecha_operativa_etiqueta}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => descargarPdfRegistroDia(reg)}
-                        className="text-xs font-bold text-amber-300 hover:underline cursor-pointer"
-                      >
-                        PDF
-                      </button>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {registroVentas.registros.map((reg) => {
+                  const cuentasDia =
+                    reg.cantidad_cuentas ?? reg.cuentas_totales ?? 0;
+                  const reiniciosDia =
+                    reg.reinicios_realizados ?? reg.numero_reinicio_dia ?? 1;
+
+                  return (
+                    <div
+                      key={reg.fecha_operativa}
+                      className="p-5 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-4"
+                    >
+                      <div className="flex items-start justify-between gap-2 pb-3 border-b border-zinc-800">
+                        <div>
+                          <span className="font-extrabold text-white text-base block">
+                            {reg.fecha_operativa_etiqueta}
+                          </span>
+                          <span className="text-xs text-amber-300 font-semibold">
+                            Cuentas totales: {cuentasDia} · Reinicios del día:{" "}
+                            {reiniciosDia}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => descargarPdfRegistroDia(reg)}
+                          className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-amber-300 border border-amber-400/30 cursor-pointer"
+                        >
+                          PDF
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                        <div className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800/90">
+                          <span className="text-zinc-400 block">
+                            Producto más vendido
+                          </span>
+                          <strong className="text-white mt-0.5 block">
+                            {formatoMasVendido(reg.producto_mas_vendido)}
+                          </strong>
+                        </div>
+
+                        <div className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800/90">
+                          <span className="text-zinc-400 block">
+                            Alimento más vendido
+                          </span>
+                          <strong className="text-white mt-0.5 block">
+                            {formatoMasVendido(reg.alimento_mas_vendido)}
+                          </strong>
+                        </div>
+
+                        <div className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800/90">
+                          <span className="text-zinc-400 block">
+                            Bebida más vendida
+                          </span>
+                          <strong className="text-white mt-0.5 block">
+                            {formatoMasVendido(reg.bebida_mas_vendido)}
+                          </strong>
+                        </div>
+
+                        <div className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800/90">
+                          <span className="text-zinc-400 block">
+                            Combo más vendido
+                          </span>
+                          <strong className="text-amber-300 mt-0.5 block">
+                            {formatoMasVendido(reg.combo_mas_vendido)}
+                          </strong>
+                        </div>
+                      </div>
+
+                      <div className="text-xs text-zinc-300 space-y-1.5 pt-2 border-t border-zinc-800">
+                        {typeof reg.total_efectivo === "number" ||
+                        typeof reg.total_tarjeta === "number" ? (
+                          <div className="flex justify-between text-zinc-400">
+                            <span>Efectivo / Tarjeta:</span>
+                            <span>
+                              {formatoMoneda(reg.total_efectivo ?? 0)} /{" "}
+                              {formatoMoneda(reg.total_tarjeta ?? 0)}
+                            </span>
+                          </div>
+                        ) : null}
+                        <div className="flex justify-between">
+                          <span>Subtotal:</span>
+                          <span className="font-semibold text-white">
+                            {formatoMoneda(reg.subtotal_ventas)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Propinas:</span>
+                          <span className="font-semibold text-emerald-300">
+                            {formatoMoneda(reg.propinas_totales)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between font-extrabold text-amber-400 text-sm pt-1.5 border-t border-zinc-800">
+                          <span>Total:</span>
+                          <span>{formatoMoneda(reg.total_general)}</span>
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-xs text-zinc-300 space-y-1">
-                      <div className="flex justify-between">
-                        <span>Subtotal:</span>
-                        <span>{formatoMoneda(reg.subtotal_ventas)}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span>Propinas:</span>
-                        <span>{formatoMoneda(reg.propinas_totales)}</span>
-                      </div>
-                      <div className="flex justify-between font-bold text-amber-400 pt-1 border-t border-zinc-800">
-                        <span>Total:</span>
-                        <span>{formatoMoneda(reg.total_general)}</span>
-                      </div>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1224,67 +1304,107 @@ export default function CocinaView() {
                 const totalConPropina =
                   Math.round((cuenta.subtotal + estado.propinaMonto) * 100) /
                   100;
+                const numeroCuenta = cuenta.numero_cuenta ?? 1;
+
                 return (
                   <div
                     key={cuenta.id}
-                    className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-3"
+                    className="p-4 rounded-2xl bg-zinc-900 border border-zinc-800 space-y-3 flex flex-col justify-between"
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-lg text-white">
-                        Mesa {cuenta.mesa}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleAlternarMetodoPago(cuenta)}
-                        className="px-3 py-1 rounded-lg text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-amber-300 border border-zinc-700 cursor-pointer"
-                      >
-                        {estado.metodoPago === "efectivo"
-                          ? "Efectivo"
-                          : "Tarjeta"}
-                      </button>
-                    </div>
-
-                    <div className="flex gap-2">
-                      {([10, 20] as const).map((pct) => (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <span className="font-bold text-lg text-white">
+                            Mesa {cuenta.mesa}
+                          </span>
+                          <span className="ml-2 text-xs font-extrabold px-2 py-0.5 rounded-full bg-amber-400/15 text-amber-300 border border-amber-400/30">
+                            Cuenta #{numeroCuenta}
+                          </span>
+                        </div>
                         <button
-                          key={pct}
                           type="button"
-                          onClick={() =>
-                            handleSeleccionarPropinaPorcentaje(cuenta, pct)
-                          }
-                          className={`flex-1 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
-                            estado.tipoPropina === String(pct)
-                              ? "bg-emerald-500 text-zinc-950 border-emerald-400"
-                              : "bg-zinc-950 text-zinc-300 border-zinc-800"
-                          }`}
+                          onClick={() => handleAlternarMetodoPago(cuenta)}
+                          className="px-3 py-1 rounded-lg text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-amber-300 border border-zinc-700 cursor-pointer"
                         >
-                          Propina {pct}%
+                          {estado.metodoPago === "efectivo"
+                            ? "Efectivo"
+                            : "Tarjeta"}
                         </button>
-                      ))}
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="$ Propina"
-                        value={estado.montoPersoTexto}
-                        onChange={(e) =>
-                          handleCambioMontoPerso(cuenta.id, e.target.value)
-                        }
-                        className="w-24 px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white"
-                      />
-                    </div>
+                      </div>
 
-                    <div className="text-sm space-y-1 pt-2 border-t border-zinc-800">
-                      <div className="flex justify-between text-zinc-300">
-                        <span>Subtotal:</span>
-                        <span>{formatoMoneda(cuenta.subtotal)}</span>
+                      {cuenta.rondas && cuenta.rondas.length > 0 && (
+                        <div className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800/90 space-y-2 max-h-44 overflow-y-auto text-xs">
+                          {cuenta.rondas.map((ronda) => (
+                            <div
+                              key={ronda.numeroRonda}
+                              className="space-y-1 pb-1.5 last:pb-0 border-b last:border-b-0 border-zinc-800/70"
+                            >
+                              <div className="flex justify-between font-bold text-amber-300">
+                                <span>Ronda #{ronda.numeroRonda}</span>
+                                <span>
+                                  {formatoMoneda(ronda.subtotalRonda)}
+                                </span>
+                              </div>
+                              {ronda.items.map((item, idx) => (
+                                <div
+                                  key={`${item.producto_id}-${idx}`}
+                                  className="flex justify-between text-zinc-300 gap-2"
+                                >
+                                  <span>
+                                    {item.cantidad}x {item.nombre}
+                                  </span>
+                                  <span className="text-zinc-400 shrink-0">
+                                    {formatoMoneda(item.subtotal)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex gap-2">
+                        {([10, 20] as const).map((pct) => (
+                          <button
+                            key={pct}
+                            type="button"
+                            onClick={() =>
+                              handleSeleccionarPropinaPorcentaje(cuenta, pct)
+                            }
+                            className={`flex-1 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
+                              estado.tipoPropina === String(pct)
+                                ? "bg-emerald-500 text-zinc-950 border-emerald-400"
+                                : "bg-zinc-950 text-zinc-300 border-zinc-800"
+                            }`}
+                          >
+                            Propina {pct}%
+                          </button>
+                        ))}
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          placeholder="$ Propina"
+                          value={estado.montoPersoTexto}
+                          onChange={(e) =>
+                            handleCambioMontoPerso(cuenta.id, e.target.value)
+                          }
+                          className="w-24 px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white"
+                        />
                       </div>
-                      <div className="flex justify-between text-emerald-300">
-                        <span>Propina:</span>
-                        <span>{formatoMoneda(estado.propinaMonto)}</span>
-                      </div>
-                      <div className="flex justify-between font-extrabold text-amber-400 text-base">
-                        <span>Total a cobrar:</span>
-                        <span>{formatoMoneda(totalConPropina)}</span>
+
+                      <div className="text-sm space-y-1 pt-2 border-t border-zinc-800">
+                        <div className="flex justify-between text-zinc-300">
+                          <span>Subtotal:</span>
+                          <span>{formatoMoneda(cuenta.subtotal)}</span>
+                        </div>
+                        <div className="flex justify-between text-emerald-300">
+                          <span>Propina:</span>
+                          <span>{formatoMoneda(estado.propinaMonto)}</span>
+                        </div>
+                        <div className="flex justify-between font-extrabold text-amber-400 text-base">
+                          <span>Total a cobrar:</span>
+                          <span>{formatoMoneda(totalConPropina)}</span>
+                        </div>
                       </div>
                     </div>
 
@@ -1292,7 +1412,7 @@ export default function CocinaView() {
                       type="button"
                       disabled={pagandoId === cuenta.id}
                       onClick={() => handleCuentaPagada(cuenta)}
-                      className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold text-sm cursor-pointer"
+                      className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold text-sm cursor-pointer mt-2"
                     >
                       {pagandoId === cuenta.id
                         ? "Registrando..."
