@@ -10,7 +10,6 @@ export function BotonLlamarMesero() {
   const [cooldown, setCooldown] = useState<number>(0);
   const [enviando, setEnviando] = useState<boolean>(false);
 
-  // Efecto para manejar la cuenta regresiva del cooldown
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | undefined;
     if (cooldown > 0) {
@@ -71,14 +70,19 @@ export function BotonLlamarMesero() {
           ? 'bg-neutral-800 text-neutral-500 cursor-not-allowed border border-neutral-700/50'
           : cooldown > 0 || enviando
           ? 'bg-amber-600/50 text-white cursor-not-allowed border border-amber-500/30'
-          : 'bg-amber-600 hover:bg-amber-500 text-white shadow-lg border border-amber-500/40'
-      } text-xs font-bold px-3 py-1.5 rounded-full transition-transform active:scale-95 flex items-center gap-1.5`}
+          : 'bg-amber-500 hover:bg-amber-400 text-neutral-950 shadow-xl border-2 border-amber-300/70'
+      } text-sm font-extrabold px-4 py-2.5 rounded-2xl transition-transform active:scale-95 flex items-center gap-2 cursor-pointer`}
     >
-      {enviando
-        ? '🔔 Enviando...'
-        : cooldown > 0
-        ? `⏳ Espera ${cooldown}s`
-        : '🔔 Llamar mesero'}
+      <span className="text-base leading-none" aria-hidden="true">
+        🔔
+      </span>
+      <span>
+        {enviando
+          ? 'Enviando...'
+          : cooldown > 0
+          ? `Espera ${cooldown}s`
+          : 'Llamar mesero'}
+      </span>
     </button>
   );
 }
