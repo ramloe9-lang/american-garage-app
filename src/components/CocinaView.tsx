@@ -262,8 +262,8 @@ export default function CocinaView() {
   const [confirmarTerminarDia, setConfirmarTerminarDia] = useState(false);
   const [cargandoResumenDia, setCargandoResumenDia] = useState(false);
   const [resumenDia, setResumenDia] = useState<ResumenDiaResponse | null>(null);
-  const [ventaEsperadaTexto, setVentaEsperadaTexto] = useState("");
-  const [resultadoVentaEsperada, setResultadoVentaEsperada] = useState<{
+  const [, setVentaEsperadaTexto] = useState("");
+  const [, setResultadoVentaEsperada] = useState<{
     logrado: boolean;
     diferencia: number;
   } | null>(null);
@@ -608,27 +608,6 @@ export default function CocinaView() {
       setError("No se pudo generar el resumen del día.");
     } finally {
       setCargandoResumenDia(false);
-    }
-  };
-
-  const calcularVentaEsperada = () => {
-    if (!resumenDia) return;
-    const esperado = parseFloat(ventaEsperadaTexto);
-    if (Number.isNaN(esperado) || esperado < 0) {
-      setResultadoVentaEsperada(null);
-      return;
-    }
-    const subtotalHoy = resumenDia.subtotal_ventas;
-    if (subtotalHoy >= esperado) {
-      setResultadoVentaEsperada({
-        logrado: true,
-        diferencia: Math.round((subtotalHoy - esperado) * 100) / 100,
-      });
-    } else {
-      setResultadoVentaEsperada({
-        logrado: false,
-        diferencia: Math.round((esperado - subtotalHoy) * 100) / 100,
-      });
     }
   };
 
@@ -1526,34 +1505,51 @@ export default function CocinaView() {
                   Órdenes completadas anteriormente
                 </h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {ordenesAnterioresCocina.map((ord) => (
-                    <div
-                      key={ord.id}
-                      className="p-4 rounded-2xl bg-zinc-900/70 border border-zinc-800 space-y-3"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-white">
-                          Mesa {ord.mesa} · Ronda #{ord.numero_ronda}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleRestaurar(ord.id)}
-                          className="text-xs font-bold text-amber-300 hover:underline cursor-pointer"
-                        >
-                          Restaurar
-                        </button>
+                  {ordenesAnterioresCocina.map((ord) => {
+                    const estadoAnterior = obtenerEstadoTiempo(
+                      ord.creada_en,
+                      ahoraMs,
+                      {
+                        verdeMaxMin: 10,
+                        amarilloMaxMin: 25,
+                      }
+                    );
+                    return (
+                      <div
+                        key={ord.id}
+                        className="p-4 rounded-2xl bg-zinc-900/70 border border-zinc-800 space-y-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-white">
+                            Mesa {ord.mesa} · Ronda #{ord.numero_ronda}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${estadoAnterior.badgeTexto}`}
+                            >
+                              {estadoAnterior.label}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleRestaurar(ord.id)}
+                              className="text-xs font-bold text-amber-300 hover:underline cursor-pointer"
+                            >
+                              Restaurar
+                            </button>
+                          </div>
+                        </div>
+                        <ul className="space-y-1 text-xs text-zinc-300">
+                          {ord.items
+                            .filter((it) => it.listo && itemCoincideEstacion(it))
+                            .map((it) => (
+                              <li key={it.id}>
+                                {it.cantidad}x {it.nombre}
+                              </li>
+                            ))}
+                        </ul>
                       </div>
-                      <ul className="space-y-1 text-xs text-zinc-300">
-                        {ord.items
-                          .filter((it) => it.listo && itemCoincideEstacion(it))
-                          .map((it) => (
-                            <li key={it.id}>
-                              {it.cantidad}x {it.nombre}
-                            </li>
-                          ))}
-                      </ul>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
