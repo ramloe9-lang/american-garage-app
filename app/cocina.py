@@ -11,7 +11,10 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from .sheets import descontar_stock_orden, restablecer_stock_orden
+from .inventario import (
+    descontar_stock_orden_db as descontar_stock_orden,
+    restablecer_stock_orden_db as restablecer_stock_orden,
+)
 
 try:
     import psycopg
@@ -443,7 +446,6 @@ def _retirar_items_de_cuenta_mesa_locked(
         ronda_dict["items"] = nuevos_items
         ronda_dict["subtotalRonda"] = nuevo_subtotal
 
-    # Primero intentamos en la ronda coincidente y, si queda algo, en el resto de rondas abiertas
     for ronda in rondas_mesa:
         if int(ronda.get("numeroRonda", -1)) == int(numero_ronda):
             _descontar_en_ronda(ronda)
