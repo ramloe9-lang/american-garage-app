@@ -27,14 +27,14 @@ def crear_router_publico(obtener_menu_completo_func: Callable[..., Any]):
         except (ValueError, TypeError):
             temperatura_base = 16.0
 
-        temperatura_compensada = temperatura_base + 3.0
+        temperatura_compensada = round(temperatura_base + 3.0, 1)
 
         if temperatura_compensada < 18.0:
             modo_val = "frio"
         elif temperatura_compensada > 25.0:
             modo_val = "calor"
         else:
-            modo_val = "indiferente"
+            modo_val = "templado"
 
         campos_privados = {
             "precio_costo",
@@ -154,7 +154,7 @@ def crear_router_publico(obtener_menu_completo_func: Callable[..., Any]):
 
             items_filtrados.append(data)
 
-        response.headers["Cache-Control"] = "public, max-age=60"
+        response.headers["Cache-Control"] = "no-store, must-revalidate"
 
         return {
             "clima": {
