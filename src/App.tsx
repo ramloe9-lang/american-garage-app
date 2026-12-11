@@ -4,6 +4,7 @@ import CategoryTabs from './components/CategoryTabs'
 import CocinaView from './components/CocinaView'
 import EstadoMensaje from './components/EstadoMensaje'
 import Header from './components/Header'
+import InventarioView from './components/InventarioView'
 import MenuSkeleton from './components/MenuSkeleton'
 import ProductList from './components/ProductList'
 import WeatherBanner from './components/WeatherBanner'
@@ -16,10 +17,9 @@ import { useMenu } from './hooks/useMenu'
 
 /** PASO 5: esqueleto de carga y estados de error/vacío. */
 export default function App() {
-  const esVistaCocina = useMemo(() => {
-    if (typeof window === 'undefined') return false
-    const path = window.location.pathname.replace(/\/+$/, '') || '/'
-    return path === '/cocina'
+  const rutaActual = useMemo(() => {
+    if (typeof window === 'undefined') return '/'
+    return window.location.pathname.replace(/\/+$/, '') || '/'
   }, [])
 
   const { data, isPending, error, refetch, isFetching } = useMenu()
@@ -29,8 +29,12 @@ export default function App() {
   // Estado para controlar qué producto se muestra en el modal al hacer clic
   const [productoSeleccionado, setProductoSeleccionado] = useState<MenuItem | null>(null)
 
-  if (esVistaCocina) {
+  if (rutaActual === '/cocina') {
     return <CocinaView />
+  }
+
+  if (rutaActual === '/inventario') {
+    return <InventarioView />
   }
 
   const clima = data?.clima ?? null
