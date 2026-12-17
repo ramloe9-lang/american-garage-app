@@ -165,6 +165,11 @@ const API_BASE =
   (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_URL ||
   "https://american-garage-app.onrender.com";
 
+const AUTH_API_BASE =
+  (import.meta as unknown as { env?: Record<string, string> }).env
+    ?.VITE_API_BASE_URL?.replace(/\/+$/, "") ||
+  "https://dynamic-menu-api.onrender.com";
+
 const STORAGE_FILTRO_KEY = "visiak_cocina_filtro_estacion";
 const PIN_STORAGE_KEY = "visiak_pin_session_v1";
 
@@ -292,7 +297,12 @@ export default function CocinaView() {
   const [sesionPin, setSesionPin] = useState<PinSession | null>(() =>
     leerSesionPin()
   );
-  const [mostrarPinAdminRegistro, setMostrarPinAdminRegistro] = useState(false);
+
+  // "vista" = al abrir CocinaView sin sesión válida; "registro_ventas" = al intentar abrir Registro ventas sin rol admin
+  const [modoModalPin, setModoModalPin] = useState<
+    "cerrado" | "vista" | "registro_ventas"
+  >(() => (leerSesionPin() ? "cerrado" : "vista"));
+
   const [pinInput, setPinInput] = useState("");
   const [verificandoPin, setVerificandoPin] = useState(false);
   const [errorPin, setErrorPin] = useState<string | null>(null);
@@ -365,6 +375,8 @@ export default function CocinaView() {
   const [mostrarAnterioresMesas, setMostrarAnterioresMesas] = useState(false);
   const [ahoraMs, setAhoraMs] = useState(() => Date.now());
 
+  const tieneAccesoVista = Boolean(sesionPin);
+
   useEffect(() => {
     localStorage.setItem(STORAGE_FILTRO_KEY, vista);
   }, [vista]);
@@ -374,13 +386,21 @@ export default function CocinaView() {
     return () => window.clearInterval(timer);
   }, []);
 
+  const abrirModalPin = (destino: "vista" | "registro_ventas") => {
+    setErrorPin(null);
+    setPinInput("");
+    setModoModalPin(destino);
+  };
+
   const cargarRegistroVentas = useCallback(
     async (dispararAlertaSiAplica = false): Promise<boolean> => {
       const actual = leerSesionPin();
-      if (!actual || actual.role !== "admin") {
-        setErrorPin(null);
-        setPinInput("");
-        setMostrarPinAdminRegistro(true);
+      if (!actual) {
+        abrirModalPin("vista");
+        return false;
+      }
+      if (actual.role !== "admin") {
+        abrirModalPin("registro_ventas");
         return false;
       }
 
@@ -393,9 +413,7 @@ export default function CocinaView() {
           }
         );
         if (res.status === 401 || res.status === 403) {
-          setErrorPin(null);
-          setPinInput("");
-          setMostrarPinAdminRegistro(true);
+          abrirModalPin("registro_ventas");
           if (vista === "registro_ventas") {
             setVista("todos");
           }
@@ -416,6 +434,11 @@ export default function CocinaView() {
   );
 
   const cargarTodo = useCallback(async () => {
+    if (!leerSesionPin()) {
+      setCargando(false);
+      return;
+    }
+
     try {
       const peticiones: Promise<Response>[] = [
         fetch(
@@ -492,14 +515,15 @@ export default function CocinaView() {
   }, []);
 
   useEffect(() => {
+    if (!tieneAccesoVista) return;
     void cargarTodo();
     const polling = window.setInterval(() => {
       void cargarTodo();
     }, 3000);
     return () => window.clearInterval(polling);
-  }, [cargarTodo]);
+  }, [tieneAccesoVista, cargarTodo]);
 
-  const handleSubmitPinAdminRegistro = async (e: React.FormEvent) => {
+  const handleSubmitPin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorPin(null);
     const limpio = pinInput.trim();
@@ -507,9 +531,11 @@ export default function CocinaView() {
       setErrorPin("Ingresa un PIN numérico de 6 dígitos.");
       return;
     }
+
+    const destinoActual = modoModalPin;
     setVerificandoPin(true);
     try {
-      const res = await fetch(`${API_BASE}/api/v1/auth/pin`, {
+      const res = await fetch(`${AUTH_API_BASE}/api/v1/auth/pin`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pin: limpio }),
@@ -520,24 +546,36 @@ export default function CocinaView() {
           payload.detail || `No se pudo validar el PIN (${res.status}).`
         );
       }
-      if (payload.role !== "admin") {
+      if (payload.role !== "usuario" && payload.role !== "admin") {
+        throw new Error("Rol de PIN no válido.");
+      }
+
+      if (destinoActual === "registro_ventas" && payload.role !== "admin") {
         throw new Error(
-          "Este PIN es de usuario operativo. Se requiere un PIN de administrador."
+          "Este PIN no tiene acceso al registro de ventas. Ingresa el PIN correspondiente para acceder."
         );
       }
+
       const nuevaSesion: PinSession = {
         token: String(payload.token),
         role: payload.role as RolPin,
         negocioId: String(payload.negocio_id || "default"),
         expiraEn: Number(payload.expira_en || 0),
       };
+
       guardarSesionPin(nuevaSesion);
       setSesionPin(nuevaSesion);
       setPinInput("");
-      setMostrarPinAdminRegistro(false);
-      const ok = await cargarRegistroVentas(true);
-      if (ok) {
-        setVista("registro_ventas");
+      setModoModalPin("cerrado");
+      setCargando(true);
+
+      if (destinoActual === "registro_ventas" && nuevaSesion.role === "admin") {
+        const ok = await cargarRegistroVentas(true);
+        if (ok) {
+          setVista("registro_ventas");
+        }
+      } else {
+        await cargarTodo();
       }
     } catch (err) {
       setErrorPin(
@@ -549,6 +587,15 @@ export default function CocinaView() {
   };
 
   const handleAbrirRegistroVentas = async () => {
+    const actual = leerSesionPin();
+    if (!actual) {
+      abrirModalPin("vista");
+      return;
+    }
+    if (actual.role !== "admin") {
+      abrirModalPin("registro_ventas");
+      return;
+    }
     const ok = await cargarRegistroVentas(true);
     if (ok) {
       setVista("registro_ventas");
@@ -558,9 +605,8 @@ export default function CocinaView() {
   const handleBloquearRol = () => {
     limpiarSesionPin();
     setSesionPin(null);
-    if (vista === "registro_ventas") {
-      setVista("todos");
-    }
+    setVista("todos");
+    abrirModalPin("vista");
   };
 
   const itemCoincideEstacion = useCallback(
@@ -935,24 +981,15 @@ export default function CocinaView() {
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 p-4 md:p-6 select-none">
-      {mostrarPinAdminRegistro && (
+      {modoModalPin !== "cerrado" && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
           <form
-            onSubmit={(e) => void handleSubmitPinAdminRegistro(e)}
+            onSubmit={(e) => void handleSubmitPin(e)}
             className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900 p-6 space-y-4 shadow-2xl"
           >
-            <div className="space-y-1">
-              <p className="text-xs font-semibold uppercase tracking-wider text-amber-400">
-                Solo Administrador
-              </p>
-              <h2 className="text-lg font-bold text-zinc-100">
-                Registro de ventas — PIN de Administrador
-              </h2>
-              <p className="text-xs text-zinc-400">
-                Ingresa el PIN de administrador de 6 dígitos para ver y
-                descargar el registro de ventas.
-              </p>
-            </div>
+            <p className="text-sm font-medium text-zinc-200 text-center">
+              Ingresa el pin correspondiente para acceder
+            </p>
 
             <input
               type="password"
@@ -968,25 +1005,27 @@ export default function CocinaView() {
             />
 
             {errorPin && (
-              <div className="rounded-xl border border-red-500/40 bg-red-500/15 px-3 py-2 text-xs text-red-200">
+              <div className="rounded-xl border border-red-500/40 bg-red-500/15 px-3 py-2 text-xs text-red-200 text-center">
                 {errorPin}
               </div>
             )}
 
             <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setMostrarPinAdminRegistro(false)}
-                className="rounded-lg bg-zinc-800 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-700 cursor-pointer"
-              >
-                Cancelar
-              </button>
+              {modoModalPin === "registro_ventas" && (
+                <button
+                  type="button"
+                  onClick={() => setModoModalPin("cerrado")}
+                  className="rounded-lg bg-zinc-800 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-700 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+              )}
               <button
                 type="submit"
                 disabled={verificandoPin || pinInput.length !== 6}
-                className="rounded-lg bg-amber-400 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
+                className="flex-1 rounded-lg bg-amber-400 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
               >
-                {verificandoPin ? "Verificando..." : "Desbloquear"}
+                {verificandoPin ? "Verificando..." : "Aceptar"}
               </button>
             </div>
           </form>
@@ -1041,7 +1080,7 @@ export default function CocinaView() {
                 onClick={handleBloquearRol}
                 className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-zinc-400 border border-zinc-800 cursor-pointer"
               >
-                Cerrar sesión PIN
+                Bloquear PIN
               </button>
             )}
           </div>
@@ -1388,7 +1427,11 @@ export default function CocinaView() {
       )}
 
       <main className="mt-6">
-        {cargando ? (
+        {!tieneAccesoVista ? (
+          <div className="p-8 rounded-2xl bg-zinc-900/60 border border-zinc-800 text-center text-zinc-400 text-sm">
+            Ingresa el pin correspondiente para acceder
+          </div>
+        ) : cargando ? (
           <p className="text-zinc-400 text-sm">Cargando comandas...</p>
         ) : vista === "registro_ventas" ? (
           <div className="space-y-4">
