@@ -164,7 +164,7 @@ export default function InventarioView() {
     setErrorPin(null)
     const limpio = pinInput.trim()
     if (!/^\d{6}$/.test(limpio)) {
-      setErrorPin('Ingresa un PIN numérico de 6 dígitos.')
+      setErrorPin('Ingresa el pin correspondiente para acceder')
       return
     }
     setVerificandoPin(true)
@@ -176,10 +176,10 @@ export default function InventarioView() {
       })
       const payload = await res.json().catch(() => ({}))
       if (!res.ok) {
-        throw new Error(payload.detail || `No se pudo validar el PIN (${res.status}).`)
+        throw new Error(payload.detail || 'Ingresa el pin correspondiente para acceder')
       }
       if (payload.role !== 'admin') {
-        throw new Error('Este PIN es de usuario operativo. Se requiere un PIN de administrador.')
+        throw new Error('Ingresa el pin correspondiente para acceder')
       }
       const nuevaSesion: PinSession = {
         token: String(payload.token),
@@ -192,7 +192,7 @@ export default function InventarioView() {
       setPinInput('')
       setMostrarPinAdmin(false)
     } catch (err) {
-      setErrorPin(err instanceof Error ? err.message : 'Error al validar el PIN')
+      setErrorPin(err instanceof Error ? err.message : 'Ingresa el pin correspondiente para acceder')
     } finally {
       setVerificandoPin(false)
     }
@@ -213,7 +213,7 @@ export default function InventarioView() {
       })
       if (res.status === 401 || res.status === 403) {
         setMostrarPinAdmin(true)
-        throw new Error('Se requiere PIN de administrador para ver o modificar el inventario.')
+        throw new Error('Ingresa el pin correspondiente para acceder')
       }
       if (!res.ok) throw new Error(`Error ${res.status} al cargar inventario`)
       const json: InventarioPayload = await res.json()
@@ -286,7 +286,7 @@ export default function InventarioView() {
       })
       if (res.status === 401 || res.status === 403) {
         setMostrarPinAdmin(true)
-        throw new Error('Sesión de administrador requerida.')
+        throw new Error('Ingresa el pin correspondiente para acceder')
       }
       if (!res.ok) {
         const det = await res.json().catch(() => ({}))
@@ -311,7 +311,7 @@ export default function InventarioView() {
       })
       if (res.status === 401 || res.status === 403) {
         setMostrarPinAdmin(true)
-        throw new Error('Sesión de administrador requerida.')
+        throw new Error('Ingresa el pin correspondiente para acceder')
       }
       if (!res.ok) throw new Error('No se pudo eliminar')
       await cargarInventario()
@@ -362,7 +362,7 @@ export default function InventarioView() {
       })
       if (res.status === 401 || res.status === 403) {
         setMostrarPinAdmin(true)
-        throw new Error('Sesión de administrador requerida.')
+        throw new Error('Ingresa el pin correspondiente para acceder')
       }
       if (!res.ok) {
         const det = await res.json().catch(() => ({}))
@@ -387,11 +387,11 @@ export default function InventarioView() {
       })
       if (res.status === 401 || res.status === 403) {
         setMostrarPinAdmin(true)
-        throw new Error('Sesión de administrador requerida.')
+        throw new Error('Ingresa el pin correspondiente para acceder')
       }
       if (!res.ok) throw new Error('No se pudo eliminar')
       await cargarInventario()
-      notificar(`Bebida ${id} eliminada`)
+      notificar(`Bebida ${id} eliminado`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error eliminando')
     }
@@ -438,7 +438,7 @@ export default function InventarioView() {
       })
       if (res.status === 401 || res.status === 403) {
         setMostrarPinAdmin(true)
-        throw new Error('Sesión de administrador requerida.')
+        throw new Error('Ingresa el pin correspondiente para acceder')
       }
       if (!res.ok) {
         const det = await res.json().catch(() => ({}))
@@ -463,7 +463,7 @@ export default function InventarioView() {
       })
       if (res.status === 401 || res.status === 403) {
         setMostrarPinAdmin(true)
-        throw new Error('Sesión de administrador requerida.')
+        throw new Error('Ingresa el pin correspondiente para acceder')
       }
       if (!res.ok) throw new Error('No se pudo eliminar')
       await cargarInventario()
@@ -501,17 +501,9 @@ export default function InventarioView() {
             onSubmit={(e) => void handleSubmitPinAdmin(e)}
             className="w-full max-w-sm rounded-2xl border border-neutral-800 bg-neutral-900 p-6 space-y-4 shadow-2xl"
           >
-            <div className="space-y-1">
-              <p className="text-xs font-semibold uppercase tracking-wider text-amber-400">
-                Solo Administrador
-              </p>
-              <h2 className="text-lg font-bold text-neutral-100">
-                Inventario — PIN de Administrador
-              </h2>
-              <p className="text-xs text-neutral-400">
-                Ingresa el PIN de administrador de 6 dígitos para ver y ajustar inventario.
-              </p>
-            </div>
+            <p className="text-sm font-medium text-neutral-200 text-center">
+              Ingresa el pin correspondiente para acceder
+            </p>
 
             <input
               type="password"
@@ -525,7 +517,7 @@ export default function InventarioView() {
             />
 
             {errorPin && (
-              <div className="rounded-xl border border-red-500/40 bg-red-500/15 px-3 py-2 text-xs text-red-200">
+              <div className="rounded-xl border border-red-500/40 bg-red-500/15 px-3 py-2 text-xs text-red-200 text-center">
                 {errorPin}
               </div>
             )}
@@ -543,9 +535,9 @@ export default function InventarioView() {
               <button
                 type="submit"
                 disabled={verificandoPin || pinInput.length !== 6}
-                className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-neutral-950 hover:bg-amber-400 disabled:opacity-50"
+                className="flex-1 rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-neutral-950 hover:bg-amber-400 disabled:opacity-50"
               >
-                {verificandoPin ? 'Verificando...' : 'Desbloquear'}
+                {verificandoPin ? 'Verificando...' : 'Aceptar'}
               </button>
             </div>
           </form>
