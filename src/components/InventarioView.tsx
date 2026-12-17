@@ -1,15 +1,61 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import {
-  headersConPin,
-  leerSesionPin,
-  limpiarSesionPin,
-  PinSession,
-} from './authPinClient'
-import PinGateModal from './components/PinGateModal'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 
 const API_BASE =
   (import.meta as { env?: Record<string, string> }).env?.VITE_API_BASE_URL?.replace(/\/+$/, '') ||
   'https://dynamic-menu-api.onrender.com'
+
+const PIN_STORAGE_KEY = 'visiak_pin_session_v1'
+
+type RolPin = 'usuario' | 'admin'
+
+interface PinSession {
+  token: string
+  role: RolPin
+  negocioId: string
+  expiraEn: number
+}
+
+function leerSesionPin(): PinSession | null {
+  try {
+    const raw = sessionStorage.getItem(PIN_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as PinSession
+    if (!parsed?.token || !parsed?.role) return null
+    const ahoraSeg = Math.floor(Date.now() / 1000)
+    if (parsed.expiraEn && parsed.expiraEn <= ahoraSeg) {
+      sessionStorage.removeItem(PIN_STORAGE_KEY)
+      return null
+    }
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+function guardarSesionPin(sesion: PinSession): void {
+  try {
+    sessionStorage.setItem(PIN_STORAGE_KEY, JSON.stringify(sesion))
+  } catch {
+    /* noop */
+  }
+}
+
+function limpiarSesionPin(): void {
+  try {
+    sessionStorage.removeItem(PIN_STORAGE_KEY)
+  } catch {
+    /* noop */
+  }
+}
+
+function headersConPin(extra: Record<string, string> = {}): Record<string, string> {
+  const sesion = leerSesionPin()
+  const headers: Record<string, string> = { ...extra }
+  if (sesion?.token) {
+    headers['X-Pin-Token'] = sesion.token
+  }
+  return headers
+}
 
 interface Insumo {
   id_insumo: string
@@ -78,6 +124,9 @@ export default function InventarioView() {
     const actual = leerSesionPin()
     return !actual || actual.role !== 'admin'
   })
+  const [pinInput, setPinInput] = useState('')
+  const [verificandoPin, setVerificandoPin] = useState(false)
+  const [errorPin, setErrorPin] = useState<string | null>(null)
 
   const [data, setData] = useState<InventarioPayload | null>(null)
   const [cargando, setCargando] = useState(false)
@@ -108,6 +157,45 @@ export default function InventarioView() {
   const notificar = (texto: string) => {
     setMensajeOk(texto)
     setTimeout(() => setMensajeOk(null), 3200)
+  }
+
+  const handleSubmitPinAdmin = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setErrorPin(null)
+    const limpio = pinInput.trim()
+    if (!/^\d{6}$/.test(limpio)) {
+      setErrorPin('Ingresa un PIN numérico de 6 dígitos.')
+      return
+    }
+    setVerificandoPin(true)
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/auth/pin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: limpio }),
+      })
+      const payload = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(payload.detail || `No se pudo validar el PIN (${res.status}).`)
+      }
+      if (payload.role !== 'admin') {
+        throw new Error('Este PIN es de usuario operativo. Se requiere un PIN de administrador.')
+      }
+      const nuevaSesion: PinSession = {
+        token: String(payload.token),
+        role: payload.role as RolPin,
+        negocioId: String(payload.negocio_id || 'default'),
+        expiraEn: Number(payload.expira_en || 0),
+      }
+      guardarSesionPin(nuevaSesion)
+      setSesion(nuevaSesion)
+      setPinInput('')
+      setMostrarPinAdmin(false)
+    } catch (err) {
+      setErrorPin(err instanceof Error ? err.message : 'Error al validar el PIN')
+    } finally {
+      setVerificandoPin(false)
+    }
   }
 
   const cargarInventario = useCallback(async () => {
@@ -400,25 +488,68 @@ export default function InventarioView() {
     limpiarSesionPin()
     setSesion(null)
     setData(null)
+    setErrorPin(null)
+    setPinInput('')
     setMostrarPinAdmin(true)
   }
 
   return (
     <div className="min-h-dvh bg-neutral-950 text-neutral-100 pb-16">
       {mostrarPinAdmin && (
-        <PinGateModal
-          apiBase={API_BASE}
-          rolRequerido="admin"
-          titulo="Inventario — PIN de Administrador"
-          descripcion="Ingresa el PIN de administrador de 6 dígitos para ver y ajustar inventario."
-          onSuccess={(nuevaSesion) => {
-            setSesion(nuevaSesion)
-            setMostrarPinAdmin(false)
-          }}
-          onCancelar={() => {
-            window.location.href = '/cocina'
-          }}
-        />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={(e) => void handleSubmitPinAdmin(e)}
+            className="w-full max-w-sm rounded-2xl border border-neutral-800 bg-neutral-900 p-6 space-y-4 shadow-2xl"
+          >
+            <div className="space-y-1">
+              <p className="text-xs font-semibold uppercase tracking-wider text-amber-400">
+                Solo Administrador
+              </p>
+              <h2 className="text-lg font-bold text-neutral-100">
+                Inventario — PIN de Administrador
+              </h2>
+              <p className="text-xs text-neutral-400">
+                Ingresa el PIN de administrador de 6 dígitos para ver y ajustar inventario.
+              </p>
+            </div>
+
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              autoFocus
+              value={pinInput}
+              onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="••••••"
+              className="w-full rounded-xl border border-neutral-700 bg-neutral-950 px-4 py-3 text-center text-2xl tracking-[0.5em] text-neutral-100 placeholder-neutral-600 focus:border-amber-500 focus:outline-none"
+            />
+
+            {errorPin && (
+              <div className="rounded-xl border border-red-500/40 bg-red-500/15 px-3 py-2 text-xs text-red-200">
+                {errorPin}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  window.location.href = '/cocina'
+                }}
+                className="rounded-lg bg-neutral-800 px-3.5 py-2 text-xs font-medium text-neutral-300 hover:bg-neutral-700"
+              >
+                Volver
+              </button>
+              <button
+                type="submit"
+                disabled={verificandoPin || pinInput.length !== 6}
+                className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-neutral-950 hover:bg-amber-400 disabled:opacity-50"
+              >
+                {verificandoPin ? 'Verificando...' : 'Desbloquear'}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* Barra superior */}
