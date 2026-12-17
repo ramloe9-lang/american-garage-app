@@ -1,4 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  headersConPin,
+  leerSesionPin,
+  limpiarSesionPin,
+  PinSession,
+} from './authPinClient'
+import PinGateModal from './components/PinGateModal'
 
 const API_BASE =
   (import.meta as { env?: Record<string, string> }).env?.VITE_API_BASE_URL?.replace(/\/+$/, '') ||
@@ -66,8 +73,14 @@ function badgeEstado(estado?: string) {
 }
 
 export default function InventarioView() {
+  const [sesion, setSesion] = useState<PinSession | null>(() => leerSesionPin())
+  const [mostrarPinAdmin, setMostrarPinAdmin] = useState<boolean>(() => {
+    const actual = leerSesionPin()
+    return !actual || actual.role !== 'admin'
+  })
+
   const [data, setData] = useState<InventarioPayload | null>(null)
-  const [cargando, setCargando] = useState(true)
+  const [cargando, setCargando] = useState(false)
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [mensajeOk, setMensajeOk] = useState<string | null>(null)
@@ -98,10 +111,22 @@ export default function InventarioView() {
   }
 
   const cargarInventario = useCallback(async () => {
+    const actual = leerSesionPin()
+    if (!actual || actual.role !== 'admin') {
+      setMostrarPinAdmin(true)
+      return
+    }
     setCargando(true)
     setError(null)
     try {
-      const res = await fetch(`${API_BASE}/api/v1/inventario`, { cache: 'no-store' })
+      const res = await fetch(`${API_BASE}/api/v1/inventario`, {
+        cache: 'no-store',
+        headers: headersConPin(),
+      })
+      if (res.status === 401 || res.status === 403) {
+        setMostrarPinAdmin(true)
+        throw new Error('Se requiere PIN de administrador para ver o modificar el inventario.')
+      }
       if (!res.ok) throw new Error(`Error ${res.status} al cargar inventario`)
       const json: InventarioPayload = await res.json()
       setData(json)
@@ -113,8 +138,10 @@ export default function InventarioView() {
   }, [])
 
   useEffect(() => {
-    void cargarInventario()
-  }, [cargarInventario])
+    if (sesion?.role === 'admin') {
+      void cargarInventario()
+    }
+  }, [sesion, cargarInventario])
 
   const filtro = busqueda.trim().toLowerCase()
 
@@ -166,9 +193,13 @@ export default function InventarioView() {
           : `${API_BASE}/api/v1/inventario/insumos/${encodeURIComponent(editInsumo.origId || editInsumo.item.id_insumo)}`
       const res = await fetch(url, {
         method: editInsumo.modo === 'crear' ? 'POST' : 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: headersConPin({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(editInsumo.item),
       })
+      if (res.status === 401 || res.status === 403) {
+        setMostrarPinAdmin(true)
+        throw new Error('Sesión de administrador requerida.')
+      }
       if (!res.ok) {
         const det = await res.json().catch(() => ({}))
         throw new Error(det.detail || 'Error guardando insumo')
@@ -188,7 +219,12 @@ export default function InventarioView() {
     try {
       const res = await fetch(`${API_BASE}/api/v1/inventario/insumos/${encodeURIComponent(id)}`, {
         method: 'DELETE',
+        headers: headersConPin(),
       })
+      if (res.status === 401 || res.status === 403) {
+        setMostrarPinAdmin(true)
+        throw new Error('Sesión de administrador requerida.')
+      }
       if (!res.ok) throw new Error('No se pudo eliminar')
       await cargarInventario()
       notificar(`Insumo ${id} eliminado`)
@@ -205,9 +241,13 @@ export default function InventarioView() {
     try {
       const res = await fetch(`${API_BASE}/api/v1/inventario/insumos/${encodeURIComponent(ins.id_insumo)}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: headersConPin({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(actualizado),
       })
+      if (res.status === 401 || res.status === 403) {
+        setMostrarPinAdmin(true)
+        return
+      }
       if (res.ok) {
         await cargarInventario()
         notificar(`Stock de ${ins.nombre_insumo} actualizado`)
@@ -229,9 +269,13 @@ export default function InventarioView() {
           : `${API_BASE}/api/v1/inventario/bebidas/${encodeURIComponent(editBebida.origId || editBebida.item.id_bebida)}`
       const res = await fetch(url, {
         method: editBebida.modo === 'crear' ? 'POST' : 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: headersConPin({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(editBebida.item),
       })
+      if (res.status === 401 || res.status === 403) {
+        setMostrarPinAdmin(true)
+        throw new Error('Sesión de administrador requerida.')
+      }
       if (!res.ok) {
         const det = await res.json().catch(() => ({}))
         throw new Error(det.detail || 'Error guardando bebida')
@@ -251,7 +295,12 @@ export default function InventarioView() {
     try {
       const res = await fetch(`${API_BASE}/api/v1/inventario/bebidas/${encodeURIComponent(id)}`, {
         method: 'DELETE',
+        headers: headersConPin(),
       })
+      if (res.status === 401 || res.status === 403) {
+        setMostrarPinAdmin(true)
+        throw new Error('Sesión de administrador requerida.')
+      }
       if (!res.ok) throw new Error('No se pudo eliminar')
       await cargarInventario()
       notificar(`Bebida ${id} eliminada`)
@@ -268,9 +317,13 @@ export default function InventarioView() {
     try {
       const res = await fetch(`${API_BASE}/api/v1/inventario/bebidas/${encodeURIComponent(beb.id_bebida)}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: headersConPin({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(actualizado),
       })
+      if (res.status === 401 || res.status === 403) {
+        setMostrarPinAdmin(true)
+        return
+      }
       if (res.ok) {
         await cargarInventario()
         notificar(`Stock de ${beb.nombre_producto} actualizado`)
@@ -292,9 +345,13 @@ export default function InventarioView() {
           : `${API_BASE}/api/v1/inventario/productos/${encodeURIComponent(editProducto.origId || editProducto.item.id_producto)}`
       const res = await fetch(url, {
         method: editProducto.modo === 'crear' ? 'POST' : 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: headersConPin({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(editProducto.item),
       })
+      if (res.status === 401 || res.status === 403) {
+        setMostrarPinAdmin(true)
+        throw new Error('Sesión de administrador requerida.')
+      }
       if (!res.ok) {
         const det = await res.json().catch(() => ({}))
         throw new Error(det.detail || 'Error guardando producto')
@@ -314,7 +371,12 @@ export default function InventarioView() {
     try {
       const res = await fetch(`${API_BASE}/api/v1/inventario/productos/${encodeURIComponent(id)}`, {
         method: 'DELETE',
+        headers: headersConPin(),
       })
+      if (res.status === 401 || res.status === 403) {
+        setMostrarPinAdmin(true)
+        throw new Error('Sesión de administrador requerida.')
+      }
       if (!res.ok) throw new Error('No se pudo eliminar')
       await cargarInventario()
       notificar(`Producto ${id} eliminado`)
@@ -334,8 +396,31 @@ export default function InventarioView() {
     }
   }, [data])
 
+  const cerrarSesionPin = () => {
+    limpiarSesionPin()
+    setSesion(null)
+    setData(null)
+    setMostrarPinAdmin(true)
+  }
+
   return (
     <div className="min-h-dvh bg-neutral-950 text-neutral-100 pb-16">
+      {mostrarPinAdmin && (
+        <PinGateModal
+          apiBase={API_BASE}
+          rolRequerido="admin"
+          titulo="Inventario — PIN de Administrador"
+          descripcion="Ingresa el PIN de administrador de 6 dígitos para ver y ajustar inventario."
+          onSuccess={(nuevaSesion) => {
+            setSesion(nuevaSesion)
+            setMostrarPinAdmin(false)
+          }}
+          onCancelar={() => {
+            window.location.href = '/cocina'
+          }}
+        />
+      )}
+
       {/* Barra superior */}
       <header className="sticky top-0 z-30 border-b border-neutral-800 bg-neutral-950/90 backdrop-blur px-4 py-4">
         <div className="mx-auto max-w-7xl flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -369,6 +454,12 @@ export default function InventarioView() {
               className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-neutral-950 hover:bg-amber-400"
             >
               ↻ Actualizar
+            </button>
+            <button
+              onClick={cerrarSesionPin}
+              className="rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs font-medium text-neutral-300 hover:bg-neutral-800"
+            >
+              Bloquear PIN
             </button>
           </div>
         </div>
@@ -445,9 +536,7 @@ export default function InventarioView() {
           <div className="py-16 text-center text-neutral-400 text-sm">Cargando inventario...</div>
         ) : (
           <>
-            {/* ==============================================================
-                SECCIÓN 1: INVENTARIO_INSUMOS
-               ============================================================== */}
+            {/* SECCIÓN 1: INVENTARIO_INSUMOS */}
             {(seccionActiva === 'todas' || seccionActiva === 'insumos') && (
               <section className="rounded-2xl border border-neutral-800 bg-neutral-900/60 overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800 px-4 py-3.5">
@@ -556,9 +645,7 @@ export default function InventarioView() {
               </section>
             )}
 
-            {/* ==============================================================
-                SECCIÓN 2: INVENTARIO_BEBIDAS
-               ============================================================== */}
+            {/* SECCIÓN 2: INVENTARIO_BEBIDAS */}
             {(seccionActiva === 'todas' || seccionActiva === 'bebidas') && (
               <section className="rounded-2xl border border-neutral-800 bg-neutral-900/60 overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800 px-4 py-3.5">
@@ -676,9 +763,7 @@ export default function InventarioView() {
               </section>
             )}
 
-            {/* ==============================================================
-                SECCIÓN 3: MENU_PRODUCTOS
-               ============================================================== */}
+            {/* SECCIÓN 3: MENU_PRODUCTOS */}
             {(seccionActiva === 'todas' || seccionActiva === 'productos') && (
               <section className="rounded-2xl border border-neutral-800 bg-neutral-900/60 overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800 px-4 py-3.5">
