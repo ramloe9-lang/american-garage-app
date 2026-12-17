@@ -7,6 +7,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import inventario, weather
+from .auth_pin import router as auth_pin_router
 from .cocina import router as cocina_router
 from .config import get_settings
 from .inventario import router as inventario_router
@@ -88,6 +89,9 @@ def obtener_menu(response: Response, categoria: str | None = None) -> list[ItemM
 
 # REGISTRO DEL ENDPOINT PÚBLICO SEGURO (/api/v1/menu/public)
 app.include_router(crear_router_publico(obtener_menu))
+
+# REGISTRO DE AUTENTICACIÓN POR PIN (/api/v1/auth/pin)
+app.include_router(auth_pin_router)
 
 # REGISTRO DE ENDPOINTS KDS (/api/v1/cocina)
 app.include_router(cocina_router)
