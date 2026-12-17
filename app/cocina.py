@@ -8,9 +8,10 @@ from pathlib import Path
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from .auth_pin import requerir_admin
 from .inventario import (
     descontar_stock_orden_db as descontar_stock_orden,
     restablecer_stock_orden_db as restablecer_stock_orden,
@@ -1133,7 +1134,7 @@ def cerrar_dia_actual() -> dict[str, Any]:
         }
 
 
-@router.get("/registro-ventas")
+@router.get("/registro-ventas", dependencies=[Depends(requerir_admin)])
 def obtener_registro_ventas() -> dict[str, Any]:
     _, _, ciclo_actual = _obtener_fecha_operativa_local()
     ahora_local = datetime.now(timezone.utc).astimezone(TZ_LOCAL)
