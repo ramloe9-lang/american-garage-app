@@ -23,16 +23,16 @@ export interface CuentaTicket58mm {
   cuenta_id?: string;
   numero_cuenta?: number;
   rondas: RondaTicket[];
-  subtotal: number;
+  subtotal: number; // Monto total con IVA ya incluido
   solicitada_en?: string;
 }
 
 export interface DatosCobroTicket {
-  propinaMonto?: number;
+  propinaMonto?: number; // Solo para control interno del sistema; no se imprime
   metodoPago: MetodoPagoTicket;
   folioTicket?: string;
   fechaHoraCompra?: string | Date;
-  tasaIva?: number; // Ej. 0.16 para 16%
+  tasaIva?: number; // Ej. 0.16 para 16% incluido en el precio
 }
 
 export interface DatosRestaurante58mm {
@@ -87,6 +87,10 @@ export const DATOS_RESTAURANTE_58MM: DatosRestaurante58mm = {
 
 let caracteristicaActiva: CaracteristicaEscrituraBle | null = null;
 let nombreImpresoraActiva: string | undefined;
+
+function redondearDosDecimales(valor: number): number {
+  return Math.round(valor * 100) / 100;
+}
 
 function formatearMonedaTicket(valor: number): string {
   return valor.toLocaleString("es-MX", {
@@ -193,10 +197,15 @@ export function construirTextoTicket58mm(
     cobro.fechaHoraCompra ?? cuenta.solicitada_en
   );
 
-  const subtotal = Math.round(Number(cuenta.subtotal || 0) * 100) / 100;
-  const tasaIva = cobro.tasaIva ?? TASA_IVA_DEFAULT;
-  const ivaMonto = Math.round(subtotal * tasaIva * 100) / 100;
-  const totalConIva = Math.round((subtotal + ivaMonto) * 100) / 100;
+  // El monto de la cuenta ya trae IVA incluido
+  const totalConIva = redondearDosDecimales(Number(cuenta.subtotal || 0));
+  const tasaIva = Math.max(0, cobro.tasaIva ?? TASA_IVA_DEFAULT);
+  const subtotalSinIva =
+    tasaIva > 0
+      ? redondearDosDecimales(totalConIva / (1 + tasaIva))
+      : totalConIva;
+  const ivaIncluido = redondearDosDecimales(totalConIva - subtotalSinIva);
+  const porcentajeIvaTexto = Math.round(tasaIva * 100);
 
   const lineas: string[] = [
     centrarTexto58mm(restaurante.nombreComercial),
@@ -226,9 +235,7 @@ export function construirTextoTicket58mm(
         )
       );
       if (item.comentarios && item.comentarios.trim()) {
-        lineas.push(
-          ...envolverTexto58mm(item.comentarios.trim(), "  * ")
-        );
+        lineas.push(...envolverTexto58mm(item.comentarios.trim(), "  * "));
       }
     }
 
@@ -241,17 +248,24 @@ export function construirTextoTicket58mm(
     lineas.push(separador);
   }
 
-  const porcentajeIvaTexto = Math.round(tasaIva * 100);
-  lineas.push(alinearIzquierdaDerecha58mm("Subtotal:", formatearMonedaTicket(subtotal)));
   lineas.push(
     alinearIzquierdaDerecha58mm(
-      `IVA (${porcentajeIvaTexto}%):`,
-      formatearMonedaTicket(ivaMonto)
+      "Subtotal (sin IVA):",
+      formatearMonedaTicket(subtotalSinIva)
+    )
+  );
+  lineas.push(
+    alinearIzquierdaDerecha58mm(
+      `IVA ${porcentajeIvaTexto}% (incluido):`,
+      formatearMonedaTicket(ivaIncluido)
     )
   );
   lineas.push(doble);
-  lineas.push(alinearIzquierdaDerecha58mm("TOTAL:", formatearMonedaTicket(totalConIva)));
+  lineas.push(
+    alinearIzquierdaDerecha58mm("TOTAL:", formatearMonedaTicket(totalConIva))
+  );
   lineas.push(doble);
+  lineas.push(centrarTexto58mm("Precios con IVA incluido"));
   lineas.push("");
   lineas.push(centrarTexto58mm("Gracias por su visita!"));
   lineas.push("");
