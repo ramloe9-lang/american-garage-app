@@ -1,12 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  headersConPin,
-  leerSesionPin,
-  limpiarSesionPin,
-  PinSession,
-} from "../authPinClient";
-import PinGateModal from "../components/PinGateModal";
-import {
   descargarPdfRegistroDia,
   descargarPdfTodosLosRegistros,
   RegistroDiaVenta,
@@ -173,6 +166,58 @@ const API_BASE =
   "https://american-garage-app.onrender.com";
 
 const STORAGE_FILTRO_KEY = "visiak_cocina_filtro_estacion";
+const PIN_STORAGE_KEY = "visiak_pin_session_v1";
+
+type RolPin = "usuario" | "admin";
+
+interface PinSession {
+  token: string;
+  role: RolPin;
+  negocioId: string;
+  expiraEn: number;
+}
+
+function leerSesionPin(): PinSession | null {
+  try {
+    const raw = sessionStorage.getItem(PIN_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PinSession;
+    if (!parsed?.token || !parsed?.role) return null;
+    const ahoraSeg = Math.floor(Date.now() / 1000);
+    if (parsed.expiraEn && parsed.expiraEn <= ahoraSeg) {
+      sessionStorage.removeItem(PIN_STORAGE_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function guardarSesionPin(sesion: PinSession): void {
+  try {
+    sessionStorage.setItem(PIN_STORAGE_KEY, JSON.stringify(sesion));
+  } catch {
+    /* noop */
+  }
+}
+
+function limpiarSesionPin(): void {
+  try {
+    sessionStorage.removeItem(PIN_STORAGE_KEY);
+  } catch {
+    /* noop */
+  }
+}
+
+function headersConPin(extra: Record<string, string> = {}): Record<string, string> {
+  const sesion = leerSesionPin();
+  const headers: Record<string, string> = { ...extra };
+  if (sesion?.token) {
+    headers["X-Pin-Token"] = sesion.token;
+  }
+  return headers;
+}
 
 function formatoMoneda(valor: number): string {
   return valor.toLocaleString("es-MX", {
@@ -248,6 +293,9 @@ export default function CocinaView() {
     leerSesionPin()
   );
   const [mostrarPinAdminRegistro, setMostrarPinAdminRegistro] = useState(false);
+  const [pinInput, setPinInput] = useState("");
+  const [verificandoPin, setVerificandoPin] = useState(false);
+  const [errorPin, setErrorPin] = useState<string | null>(null);
 
   const [vista, setVista] = useState<VistaActiva>(() => {
     const guardado = localStorage.getItem(STORAGE_FILTRO_KEY);
@@ -330,6 +378,8 @@ export default function CocinaView() {
     async (dispararAlertaSiAplica = false): Promise<boolean> => {
       const actual = leerSesionPin();
       if (!actual || actual.role !== "admin") {
+        setErrorPin(null);
+        setPinInput("");
         setMostrarPinAdminRegistro(true);
         return false;
       }
@@ -343,6 +393,8 @@ export default function CocinaView() {
           }
         );
         if (res.status === 401 || res.status === 403) {
+          setErrorPin(null);
+          setPinInput("");
           setMostrarPinAdminRegistro(true);
           if (vista === "registro_ventas") {
             setVista("todos");
@@ -446,6 +498,55 @@ export default function CocinaView() {
     }, 3000);
     return () => window.clearInterval(polling);
   }, [cargarTodo]);
+
+  const handleSubmitPinAdminRegistro = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorPin(null);
+    const limpio = pinInput.trim();
+    if (!/^\d{6}$/.test(limpio)) {
+      setErrorPin("Ingresa un PIN numérico de 6 dígitos.");
+      return;
+    }
+    setVerificandoPin(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/auth/pin`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: limpio }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(
+          payload.detail || `No se pudo validar el PIN (${res.status}).`
+        );
+      }
+      if (payload.role !== "admin") {
+        throw new Error(
+          "Este PIN es de usuario operativo. Se requiere un PIN de administrador."
+        );
+      }
+      const nuevaSesion: PinSession = {
+        token: String(payload.token),
+        role: payload.role as RolPin,
+        negocioId: String(payload.negocio_id || "default"),
+        expiraEn: Number(payload.expira_en || 0),
+      };
+      guardarSesionPin(nuevaSesion);
+      setSesionPin(nuevaSesion);
+      setPinInput("");
+      setMostrarPinAdminRegistro(false);
+      const ok = await cargarRegistroVentas(true);
+      if (ok) {
+        setVista("registro_ventas");
+      }
+    } catch (err) {
+      setErrorPin(
+        err instanceof Error ? err.message : "Error al validar el PIN"
+      );
+    } finally {
+      setVerificandoPin(false);
+    }
+  };
 
   const handleAbrirRegistroVentas = async () => {
     const ok = await cargarRegistroVentas(true);
@@ -835,21 +936,61 @@ export default function CocinaView() {
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 p-4 md:p-6 select-none">
       {mostrarPinAdminRegistro && (
-        <PinGateModal
-          apiBase={API_BASE}
-          rolRequerido="admin"
-          titulo="Registro de ventas — PIN de Administrador"
-          descripcion="Ingresa el PIN de administrador de 6 dígitos para ver y descargar el registro de ventas."
-          onSuccess={async (nuevaSesion) => {
-            setSesionPin(nuevaSesion);
-            setMostrarPinAdminRegistro(false);
-            const ok = await cargarRegistroVentas(true);
-            if (ok) {
-              setVista("registro_ventas");
-            }
-          }}
-          onCancelar={() => setMostrarPinAdminRegistro(false)}
-        />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={(e) => void handleSubmitPinAdminRegistro(e)}
+            className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900 p-6 space-y-4 shadow-2xl"
+          >
+            <div className="space-y-1">
+              <p className="text-xs font-semibold uppercase tracking-wider text-amber-400">
+                Solo Administrador
+              </p>
+              <h2 className="text-lg font-bold text-zinc-100">
+                Registro de ventas — PIN de Administrador
+              </h2>
+              <p className="text-xs text-zinc-400">
+                Ingresa el PIN de administrador de 6 dígitos para ver y
+                descargar el registro de ventas.
+              </p>
+            </div>
+
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              autoFocus
+              value={pinInput}
+              onChange={(e) =>
+                setPinInput(e.target.value.replace(/\D/g, "").slice(0, 6))
+              }
+              placeholder="••••••"
+              className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-3 text-center text-2xl tracking-[0.5em] text-zinc-100 placeholder-zinc-600 focus:border-amber-400 focus:outline-none"
+            />
+
+            {errorPin && (
+              <div className="rounded-xl border border-red-500/40 bg-red-500/15 px-3 py-2 text-xs text-red-200">
+                {errorPin}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setMostrarPinAdminRegistro(false)}
+                className="rounded-lg bg-zinc-800 px-3.5 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-700 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={verificandoPin || pinInput.length !== 6}
+                className="rounded-lg bg-amber-400 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-amber-300 disabled:opacity-50 cursor-pointer"
+              >
+                {verificandoPin ? "Verificando..." : "Desbloquear"}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       <header className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-zinc-800">
