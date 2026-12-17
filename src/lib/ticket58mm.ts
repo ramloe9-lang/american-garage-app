@@ -28,8 +28,19 @@ export interface CuentaTicket58mm {
 }
 
 export interface DatosCobroTicket {
-  propinaMonto: number;
+  propinaMonto?: number;
   metodoPago: MetodoPagoTicket;
+  folioTicket?: string;
+  fechaHoraCompra?: string | Date;
+  tasaIva?: number; // Ej. 0.16 para 16%
+}
+
+export interface DatosRestaurante58mm {
+  nombreComercial: string;
+  razonSocial?: string;
+  rfc: string;
+  domicilio: string;
+  contacto: string;
 }
 
 export interface ResultadoImpresionTicket {
@@ -63,6 +74,16 @@ interface DispositivoBle {
 }
 
 export const ANCHO_TICKET_58MM = 32;
+export const TASA_IVA_DEFAULT = 0.16;
+
+// Edita aquí los datos del establecimiento o pásalos al construir el ticket
+export const DATOS_RESTAURANTE_58MM: DatosRestaurante58mm = {
+  nombreComercial: "American Garage",
+  razonSocial: "",
+  rfc: "XAXX010101000",
+  domicilio: "Av. Principal #123, Centro",
+  contacto: "Tel. 442 000 0000",
+};
 
 let caracteristicaActiva: CaracteristicaEscrituraBle | null = null;
 let nombreImpresoraActiva: string | undefined;
@@ -89,6 +110,27 @@ function centrarTexto58mm(texto: string): string {
   return `${" ".repeat(izquierda)}${limpio}`;
 }
 
+function envolverTexto58mm(texto: string, prefijo = ""): string[] {
+  const limpio = limpiarTextoAscii(texto).trim();
+  if (!limpio) return [];
+  const anchoDisponible = Math.max(8, ANCHO_TICKET_58MM - prefijo.length);
+  const palabras = limpio.split(/\s+/);
+  const lineas: string[] = [];
+  let actual = "";
+
+  for (const palabra of palabras) {
+    const candidata = actual ? `${actual} ${palabra}` : palabra;
+    if (candidata.length <= anchoDisponible) {
+      actual = candidata;
+    } else {
+      if (actual) lineas.push(`${prefijo}${actual}`);
+      actual = palabra.slice(0, anchoDisponible);
+    }
+  }
+  if (actual) lineas.push(`${prefijo}${actual}`);
+  return lineas;
+}
+
 function alinearIzquierdaDerecha58mm(izq: string, der: string): string {
   const izqLimpia = limpiarTextoAscii(izq);
   const derLimpia = limpiarTextoAscii(der);
@@ -100,24 +142,71 @@ function alinearIzquierdaDerecha58mm(izq: string, der: string): string {
 
   const maxIzq = Math.max(1, ANCHO_TICKET_58MM - derLimpia.length - 1);
   const recorteIzq = izqLimpia.slice(0, maxIzq);
-  const espacios = Math.max(1, ANCHO_TICKET_58MM - recorteIzq.length - derLimpia.length);
+  const espacios = Math.max(
+    1,
+    ANCHO_TICKET_58MM - recorteIzq.length - derLimpia.length
+  );
   return `${recorteIzq}${" ".repeat(espacios)}${derLimpia}`;
+}
+
+function obtenerFechaYHoraCompra(fuente?: string | Date): {
+  fecha: string;
+  hora: string;
+} {
+  const d = fuente ? new Date(fuente) : new Date();
+  const valida = Number.isNaN(d.getTime()) ? new Date() : d;
+
+  const fecha = valida.toLocaleDateString("es-MX", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+  const hora = valida.toLocaleTimeString("es-MX", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+
+  return { fecha, hora };
+}
+
+function generarFolioTicket(cuenta: CuentaTicket58mm): string {
+  const base = (cuenta.cuenta_id || cuenta.id || "TCK")
+    .replace(/[^A-Za-z0-9]/g, "")
+    .slice(-8)
+    .toUpperCase();
+  const numCta = cuenta.numero_cuenta ?? 1;
+  return `T${numCta}-${base || "0001"}`;
 }
 
 export function construirTextoTicket58mm(
   cuenta: CuentaTicket58mm,
-  cobro: DatosCobroTicket
+  cobro: DatosCobroTicket,
+  restaurante: DatosRestaurante58mm = DATOS_RESTAURANTE_58MM
 ): string {
   const separador = "-".repeat(ANCHO_TICKET_58MM);
   const doble = "=".repeat(ANCHO_TICKET_58MM);
   const numeroCuenta = cuenta.numero_cuenta ?? 1;
-  const totalConPropina =
-    Math.round((cuenta.subtotal + cobro.propinaMonto) * 100) / 100;
+
+  const folio = cobro.folioTicket || generarFolioTicket(cuenta);
+  const { fecha, hora } = obtenerFechaYHoraCompra(
+    cobro.fechaHoraCompra ?? cuenta.solicitada_en
+  );
+
+  const subtotal = Math.round(Number(cuenta.subtotal || 0) * 100) / 100;
+  const tasaIva = cobro.tasaIva ?? TASA_IVA_DEFAULT;
+  const ivaMonto = Math.round(subtotal * tasaIva * 100) / 100;
+  const totalConIva = Math.round((subtotal + ivaMonto) * 100) / 100;
 
   const lineas: string[] = [
-    centrarTexto58mm("VISIAK KDS"),
-    centrarTexto58mm("TICKET DE CUENTA · 58MM"),
+    centrarTexto58mm(restaurante.nombreComercial),
+    ...envolverTexto58mm(restaurante.razonSocial || ""),
+    ...envolverTexto58mm(`RFC: ${restaurante.rfc}`),
+    ...envolverTexto58mm(restaurante.domicilio),
+    ...envolverTexto58mm(restaurante.contacto),
     doble,
+    alinearIzquierdaDerecha58mm("Folio:", folio),
+    alinearIzquierdaDerecha58mm(`Fecha: ${fecha}`, hora),
     alinearIzquierdaDerecha58mm(`Mesa: ${cuenta.mesa}`, `Cuenta #${numeroCuenta}`),
     alinearIzquierdaDerecha58mm(
       "Metodo pago:",
@@ -138,7 +227,7 @@ export function construirTextoTicket58mm(
       );
       if (item.comentarios && item.comentarios.trim()) {
         lineas.push(
-          `  * ${limpiarTextoAscii(item.comentarios.trim()).slice(0, 28)}`
+          ...envolverTexto58mm(item.comentarios.trim(), "  * ")
         );
       }
     }
@@ -152,19 +241,22 @@ export function construirTextoTicket58mm(
     lineas.push(separador);
   }
 
+  const porcentajeIvaTexto = Math.round(tasaIva * 100);
+  lineas.push(alinearIzquierdaDerecha58mm("Subtotal:", formatearMonedaTicket(subtotal)));
   lineas.push(
-    alinearIzquierdaDerecha58mm("Subtotal:", formatearMonedaTicket(cuenta.subtotal))
-  );
-  lineas.push(
-    alinearIzquierdaDerecha58mm("Propina:", formatearMonedaTicket(cobro.propinaMonto))
+    alinearIzquierdaDerecha58mm(
+      `IVA (${porcentajeIvaTexto}%):`,
+      formatearMonedaTicket(ivaMonto)
+    )
   );
   lineas.push(doble);
-  lineas.push(
-    alinearIzquierdaDerecha58mm("TOTAL:", formatearMonedaTicket(totalConPropina))
-  );
+  lineas.push(alinearIzquierdaDerecha58mm("TOTAL:", formatearMonedaTicket(totalConIva)));
   lineas.push(doble);
   lineas.push("");
   lineas.push(centrarTexto58mm("Gracias por su visita!"));
+  lineas.push("");
+  lineas.push(centrarTexto58mm("powered by Visiak"));
+  lineas.push(centrarTexto58mm("E E"));
   lineas.push("\n\n");
 
   return lineas.join("\n");
@@ -262,7 +354,7 @@ export function imprimirTicketEnNavegador58mm(textoTicket: string): void {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
 
-  const ventana = window.open("", "_blank", "width=340,height=620");
+  const ventana = window.open("", "_blank", "width=340,height=680");
   if (!ventana) return;
 
   ventana.document.write(`
@@ -294,9 +386,10 @@ export function imprimirTicketEnNavegador58mm(textoTicket: string): void {
 
 export async function imprimirTicketCuenta58mm(
   cuenta: CuentaTicket58mm,
-  cobro: DatosCobroTicket
+  cobro: DatosCobroTicket,
+  restaurante: DatosRestaurante58mm = DATOS_RESTAURANTE_58MM
 ): Promise<ResultadoImpresionTicket> {
-  const textoTicket = construirTextoTicket58mm(cuenta, cobro);
+  const textoTicket = construirTextoTicket58mm(cuenta, cobro, restaurante);
 
   try {
     const caracteristica = await conectarImpresoraBle();
