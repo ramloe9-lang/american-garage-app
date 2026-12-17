@@ -25,12 +25,12 @@ DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 NEGOCIO_ID = os.environ.get("VISIAK_NEGOCIO_ID", "default").strip() or "default"
 
 # PINs iniciales por defecto si aún no existen en la BD (cámbialos en producción o desde BD)
-PIN_USUARIO_INICIAL = os.environ.get("VISIAK_PIN_USUARIO", "111111").strip()
-PIN_ADMIN_INICIAL = os.environ.get("VISIAK_PIN_ADMIN", "999999").strip()
+PIN_USUARIO_INICIAL = os.environ.get("PIN_USUARIO", "111111").strip()
+PIN_ADMIN_INICIAL = os.environ.get("PIN_ADMIN", "999999").strip()
 
 # Clave para firmar tokens de sesión (usa una fija en producción vía VISIAK_PIN_SECRET)
 PIN_TOKEN_SECRET = (
-    os.environ.get("VISIAK_PIN_SECRET", "").strip()
+    os.environ.get("PIN_SECRET", "").strip()
     or os.environ.get("DASHBOARD_API_KEY", "").strip()
     or secrets.token_hex(32)
 )
