@@ -1,5 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  headersConPin,
+  leerSesionPin,
+  limpiarSesionPin,
+  PinSession,
+} from "../authPinClient";
+import PinGateModal from "../components/PinGateModal";
+import {
   descargarPdfRegistroDia,
   descargarPdfTodosLosRegistros,
   RegistroDiaVenta,
@@ -237,8 +244,17 @@ function obtenerEstadoTiempo(
 }
 
 export default function CocinaView() {
+  const [sesionPin, setSesionPin] = useState<PinSession | null>(() =>
+    leerSesionPin()
+  );
+  const [mostrarPinAdminRegistro, setMostrarPinAdminRegistro] = useState(false);
+
   const [vista, setVista] = useState<VistaActiva>(() => {
     const guardado = localStorage.getItem(STORAGE_FILTRO_KEY);
+    const actual = leerSesionPin();
+    if (guardado === "registro_ventas" && actual?.role !== "admin") {
+      return "todos";
+    }
     return guardado === "alimento" ||
       guardado === "bebida" ||
       guardado === "todos" ||
@@ -310,33 +326,49 @@ export default function CocinaView() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const cargarRegistroVentas = useCallback(async (dispararAlertaSiAplica = false) => {
-    try {
-      const res = await fetch(
-        `${API_BASE}/api/v1/cocina/registro-ventas?t=${Date.now()}`,
-        {
-          cache: "no-store",
-        }
-      );
-      if (!res.ok) return;
-      const data: RegistroVentasResponse = await res.json();
-      setRegistroVentas(data);
-      if (dispararAlertaSiAplica && data.alerta_reinicio_proximo) {
-        setMostrarAlertaReinicio(true);
+  const cargarRegistroVentas = useCallback(
+    async (dispararAlertaSiAplica = false): Promise<boolean> => {
+      const actual = leerSesionPin();
+      if (!actual || actual.role !== "admin") {
+        setMostrarPinAdminRegistro(true);
+        return false;
       }
-    } catch {
-      // Silencioso en polling
-    }
-  }, []);
+
+      try {
+        const res = await fetch(
+          `${API_BASE}/api/v1/cocina/registro-ventas?t=${Date.now()}`,
+          {
+            cache: "no-store",
+            headers: headersConPin(),
+          }
+        );
+        if (res.status === 401 || res.status === 403) {
+          setMostrarPinAdminRegistro(true);
+          if (vista === "registro_ventas") {
+            setVista("todos");
+          }
+          return false;
+        }
+        if (!res.ok) return false;
+        const data: RegistroVentasResponse = await res.json();
+        setRegistroVentas(data);
+        if (dispararAlertaSiAplica && data.alerta_reinicio_proximo) {
+          setMostrarAlertaReinicio(true);
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [vista]
+  );
 
   const cargarTodo = useCallback(async () => {
     try {
-      const [resComandas, resMesas, resCuentas, resRegistro] = await Promise.all([
+      const peticiones: Promise<Response>[] = [
         fetch(
           `${API_BASE}/api/v1/cocina/comandas?incluir_completadas=true&t=${Date.now()}`,
-          {
-            cache: "no-store",
-          }
+          { cache: "no-store" }
         ),
         fetch(`${API_BASE}/api/v1/cocina/estatus-mesas?t=${Date.now()}`, {
           cache: "no-store",
@@ -344,10 +376,20 @@ export default function CocinaView() {
         fetch(`${API_BASE}/api/v1/cocina/cuentas-por-cobrar?t=${Date.now()}`, {
           cache: "no-store",
         }),
-        fetch(`${API_BASE}/api/v1/cocina/registro-ventas?t=${Date.now()}`, {
-          cache: "no-store",
-        }),
-      ]);
+      ];
+
+      const actual = leerSesionPin();
+      if (actual?.role === "admin") {
+        peticiones.push(
+          fetch(`${API_BASE}/api/v1/cocina/registro-ventas?t=${Date.now()}`, {
+            cache: "no-store",
+            headers: headersConPin(),
+          })
+        );
+      }
+
+      const [resComandas, resMesas, resCuentas, resRegistro] =
+        await Promise.all(peticiones);
 
       if (!resComandas.ok) throw new Error(`HTTP ${resComandas.status}`);
       const dataComandas: Comanda[] = await resComandas.json();
@@ -363,7 +405,8 @@ export default function CocinaView() {
         const ordenadas = [...dataCuentas].sort(
           (a, b) =>
             (a.numero_cuenta ?? 1) - (b.numero_cuenta ?? 1) ||
-            new Date(a.solicitada_en).getTime() - new Date(b.solicitada_en).getTime()
+            new Date(a.solicitada_en).getTime() -
+              new Date(b.solicitada_en).getTime()
         );
         setCuentasPorCobrar(ordenadas);
         setCobroPorCuentaId((prev) => {
@@ -374,7 +417,8 @@ export default function CocinaView() {
                 propinaMonto: 0,
                 tipoPropina: "ninguna",
                 montoPersoTexto: "",
-                metodoPago: cta.metodo_pago === "tarjeta" ? "tarjeta" : "efectivo",
+                metodoPago:
+                  cta.metodo_pago === "tarjeta" ? "tarjeta" : "efectivo",
               };
             }
           }
@@ -382,7 +426,7 @@ export default function CocinaView() {
         });
       }
 
-      if (resRegistro.ok) {
+      if (resRegistro && resRegistro.ok) {
         const dataReg: RegistroVentasResponse = await resRegistro.json();
         setRegistroVentas(dataReg);
       }
@@ -396,14 +440,26 @@ export default function CocinaView() {
   }, []);
 
   useEffect(() => {
-    cargarTodo();
-    const polling = window.setInterval(cargarTodo, 3000);
+    void cargarTodo();
+    const polling = window.setInterval(() => {
+      void cargarTodo();
+    }, 3000);
     return () => window.clearInterval(polling);
   }, [cargarTodo]);
 
-  const handleAbrirRegistroVentas = () => {
-    setVista("registro_ventas");
-    cargarRegistroVentas(true);
+  const handleAbrirRegistroVentas = async () => {
+    const ok = await cargarRegistroVentas(true);
+    if (ok) {
+      setVista("registro_ventas");
+    }
+  };
+
+  const handleBloquearRol = () => {
+    limpiarSesionPin();
+    setSesionPin(null);
+    if (vista === "registro_ventas") {
+      setVista("todos");
+    }
   };
 
   const itemCoincideEstacion = useCallback(
@@ -778,11 +834,42 @@ export default function CocinaView() {
 
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 p-4 md:p-6 select-none">
+      {mostrarPinAdminRegistro && (
+        <PinGateModal
+          apiBase={API_BASE}
+          rolRequerido="admin"
+          titulo="Registro de ventas — PIN de Administrador"
+          descripcion="Ingresa el PIN de administrador de 6 dígitos para ver y descargar el registro de ventas."
+          onSuccess={async (nuevaSesion) => {
+            setSesionPin(nuevaSesion);
+            setMostrarPinAdminRegistro(false);
+            const ok = await cargarRegistroVentas(true);
+            if (ok) {
+              setVista("registro_ventas");
+            }
+          }}
+          onCancelar={() => setMostrarPinAdminRegistro(false)}
+        />
+      )}
+
       <header className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-zinc-800">
         <div className="space-y-1.5">
-          <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
-            Visiak KDS · Cocina &amp; Barra
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
+              Visiak KDS · Cocina &amp; Barra
+            </h1>
+            {sesionPin && (
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+                  sesionPin.role === "admin"
+                    ? "bg-amber-500/15 text-amber-300 border-amber-400/40"
+                    : "bg-zinc-800 text-zinc-300 border-zinc-700"
+                }`}
+              >
+                Rol: {sesionPin.role}
+              </span>
+            )}
+          </div>
           <p className="text-sm text-zinc-400">
             {vista === "estatus_mesas"
               ? "Estatus mesas · 0–3m Verde · 3–8m Amarillo · 8m+ Rojo"
@@ -792,18 +879,30 @@ export default function CocinaView() {
               ? "Registro ventas · Cortes diarios (3:00 AM – 3:00 AM) y reportes PDF"
               : "0–10m Verde · 10–25m Amarillo · 25m+ Rojo"}
           </p>
-          <div className="pt-0.5">
+          <div className="pt-0.5 flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={handleAbrirRegistroVentas}
+              onClick={() => void handleAbrirRegistroVentas()}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold border transition cursor-pointer ${
                 vista === "registro_ventas"
                   ? "bg-amber-400 text-zinc-950 border-amber-300 shadow"
                   : "bg-zinc-900/90 text-amber-300 hover:bg-zinc-800 border-amber-400/30"
               }`}
             >
-              Registro ventas
+              {sesionPin?.role === "admin"
+                ? "Registro ventas"
+                : "🔒 Registro ventas (Admin)"}
             </button>
+
+            {sesionPin && (
+              <button
+                type="button"
+                onClick={handleBloquearRol}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-zinc-400 border border-zinc-800 cursor-pointer"
+              >
+                Cerrar sesión PIN
+              </button>
+            )}
           </div>
         </div>
 
@@ -872,7 +971,7 @@ export default function CocinaView() {
 
           <button
             type="button"
-            onClick={cargarTodo}
+            onClick={() => void cargarTodo()}
             className="px-3 py-3 rounded-xl text-sm font-semibold bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-700 cursor-pointer"
           >
             Actualizar
