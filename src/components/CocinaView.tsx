@@ -4,6 +4,7 @@ import {
   descargarPdfTodosLosRegistros,
   RegistroDiaVenta,
 } from "../lib/pdfRegistroVentas";
+import { imprimirTicketCuenta58mm } from "../lib/ticket58mm";
 
 export type TipoEstacion = "alimento" | "bebida";
 export type FiltroEstacion = "todos" | "alimento" | "bebida";
@@ -298,7 +299,6 @@ export default function CocinaView() {
     leerSesionPin()
   );
 
-  // "vista" = al abrir CocinaView sin sesión válida; "registro_ventas" = al intentar abrir Registro ventas sin rol admin
   const [modoModalPin, setModoModalPin] = useState<
     "cerrado" | "vista" | "registro_ventas"
   >(() => (leerSesionPin() ? "cerrado" : "vista"));
@@ -342,6 +342,8 @@ export default function CocinaView() {
     Record<string, EstadoCobroLocal>
   >({});
   const [pagandoId, setPagandoId] = useState<string | null>(null);
+  const [imprimiendoId, setImprimiendoId] = useState<string | null>(null);
+  const [avisoImpresion, setAvisoImpresion] = useState<string | null>(null);
 
   const [registroVentas, setRegistroVentas] = useState<RegistroVentasResponse>({
     mes_nombre: "Noviembre",
@@ -385,6 +387,13 @@ export default function CocinaView() {
     const timer = window.setInterval(() => setAhoraMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  const mostrarAvisoTemporal = (texto: string) => {
+    setAvisoImpresion(texto);
+    window.setTimeout(() => {
+      setAvisoImpresion((actual) => (actual === texto ? null : actual));
+    }, 3200);
+  };
 
   const abrirModalPin = (destino: "vista" | "registro_ventas") => {
     setErrorPin(null);
@@ -552,7 +561,7 @@ export default function CocinaView() {
 
       if (destinoActual === "registro_ventas" && payload.role !== "admin") {
         throw new Error(
-          "Este PIN no tiene acceso al registro de ventas. Ingresa el PIN correspondiente para acceder."
+          "Este PIN no tiene acceso al registro de ventas. Ingresa el pin correspondiente para acceder"
         );
       }
 
@@ -773,6 +782,33 @@ export default function CocinaView() {
           ? Math.round(numerico * 100) / 100
           : 0,
     });
+  };
+
+  const handleImprimirCuenta = async (cuenta: CuentaPorCobrar) => {
+    const estado = getEstadoCobro(cuenta);
+    setImprimiendoId(cuenta.id);
+    setError(null);
+    try {
+      const res = await imprimirTicketCuenta58mm(cuenta, {
+        propinaMonto: estado.propinaMonto,
+        metodoPago: estado.metodoPago,
+      });
+      if (res.via === "bluetooth") {
+        mostrarAvisoTemporal(
+          `Ticket enviado por Bluetooth a ${res.nombreImpresora || "impresora 58mm"}`
+        );
+      } else {
+        mostrarAvisoTemporal("Vista de ticket 58mm abierta para imprimir");
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No se pudo imprimir el ticket de la cuenta."
+      );
+    } finally {
+      setImprimiendoId(null);
+    }
   };
 
   const handleCuentaPagada = async (cuenta: CuentaPorCobrar) => {
@@ -1054,7 +1090,7 @@ export default function CocinaView() {
             {vista === "estatus_mesas"
               ? "Estatus mesas · 0–3m Verde · 3–8m Amarillo · 8m+ Rojo"
               : vista === "cuentas"
-              ? "Cuentas por cobrar · Propinas y cierre de pago"
+              ? "Cuentas por cobrar · Propinas, ticket 58mm y cierre de pago"
               : vista === "registro_ventas"
               ? "Registro ventas · Cortes diarios (3:00 AM – 3:00 AM) y reportes PDF"
               : "0–10m Verde · 10–25m Amarillo · 25m+ Rojo"}
@@ -1166,6 +1202,12 @@ export default function CocinaView() {
           </button>
         </div>
       </header>
+
+      {avisoImpresion && (
+        <div className="mt-4 p-3 rounded-xl bg-emerald-950/80 border border-emerald-500/60 text-emerald-200 text-sm">
+          ✓ {avisoImpresion}
+        </div>
+      )}
 
       {error && (
         <div className="mt-4 p-3 rounded-xl bg-rose-950/80 border border-rose-500 text-rose-200 text-sm flex items-center justify-between gap-3">
@@ -1718,16 +1760,29 @@ export default function CocinaView() {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={pagandoId === cuenta.id}
-                      onClick={() => handleCuentaPagada(cuenta)}
-                      className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold text-sm cursor-pointer mt-2"
-                    >
-                      {pagandoId === cuenta.id
-                        ? "Registrando..."
-                        : "Marcar pagada"}
-                    </button>
+                    <div className="flex items-center gap-2 mt-2">
+                      <button
+                        type="button"
+                        disabled={imprimiendoId === cuenta.id}
+                        onClick={() => void handleImprimirCuenta(cuenta)}
+                        className="flex-1 py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-amber-300 border border-amber-400/40 font-extrabold text-xs md:text-sm cursor-pointer disabled:opacity-50"
+                      >
+                        {imprimiendoId === cuenta.id
+                          ? "Imprimiendo..."
+                          : "Imprimir cuenta"}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={pagandoId === cuenta.id}
+                        onClick={() => handleCuentaPagada(cuenta)}
+                        className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold text-xs md:text-sm cursor-pointer disabled:opacity-50"
+                      >
+                        {pagandoId === cuenta.id
+                          ? "Registrando..."
+                          : "Marcar pagada"}
+                      </button>
+                    </div>
                   </div>
                 );
               })
