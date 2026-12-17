@@ -9,8 +9,10 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+
+from .auth_pin import requerir_admin
 
 try:
     import psycopg
@@ -483,9 +485,13 @@ def obtener_dashboard_db() -> list[dict[str, str]]:
 
 
 # ---------------------------------------------------------------------------
-# Router FastAPI (/api/v1/inventario)
+# Router FastAPI (/api/v1/inventario) - Protegido con PIN de Administrador
 # ---------------------------------------------------------------------------
-router = APIRouter(prefix="/api/v1/inventario", tags=["Inventario"])
+router = APIRouter(
+    prefix="/api/v1/inventario",
+    tags=["Inventario"],
+    dependencies=[Depends(requerir_admin)],
+)
 
 
 @router.get("")
